@@ -286,6 +286,10 @@ const MAX_FRAME = 250
 const scale = (value) => Math.round(value * STEP / 1000)
 let previous = null
 let lag = 0
+document.addEventListener('visibilitychange', () => {
+  previous = null
+  lag = 0
+})
 requestAnimationFrame(function tick (time) {
   if (previous !== null) lag += Math.min(time - previous, MAX_FRAME)
   previous = time
