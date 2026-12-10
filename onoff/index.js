@@ -279,12 +279,23 @@ if (level) {
   } catch (error) {}
 }
 
-let previous = 0
+// Physics runs at a fixed 60 steps per second regardless of display refresh
+// rate, so jump height and speed don't change on high refresh rate screens.
+const STEP = 1000 / 60
+const MAX_FRAME = 250
+const scale = (value) => Math.round(value * STEP / 1000)
+let previous = null
+let lag = 0
+document.addEventListener('visibilitychange', () => {
+  previous = null
+  lag = 0
+})
 requestAnimationFrame(function tick (time) {
-  // To deal with different frame rates, we define per-second speeds and adjust
-  // them according to the time since the last frame was rendered.
-  const duration = time - previous
-  game.tick((value) => Math.round(value * duration / 1000))
+  if (previous !== null) lag += Math.min(time - previous, MAX_FRAME)
   previous = time
+  while (lag >= STEP) {
+    game.tick(scale)
+    lag -= STEP
+  }
   requestAnimationFrame(tick)
 })
