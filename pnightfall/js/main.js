@@ -12,7 +12,7 @@ if (touch) document.body.classList.add('touch');
 
 let S, view, mode = 'menu', me = -1, hall = -1, hero = Math.min(3, Math.max(0, +(store.get('pseHero') ?? Math.floor(Math.random() * 4)) | 0)), session = 0, hostSlot = -1;
 let demo = [{}, {}, {}, {}], waiting = {}, busy = false, seen = null, myCd = 0, dark = 0;
-const audio = createAudio(), inp = { mx: 0, my: 0, a: -1.57, fire: false, dash: false, spec: 0 }, keys = new Set(), mouse = { x: innerWidth / 2, y: innerHeight / 2, on: false, down: false, used: false };
+const audio = createAudio(), inp = { mx: 0, my: 0, a: -1.57, fire: false, dash: false, spec: 0 }, keys = new Set(), mouse = { x: innerWidth / 2, y: innerHeight / 2, on: false, down: false, walk: false, used: false };
 
 // ---------- network events ----------
 const net = new Net({
@@ -45,7 +45,7 @@ const net = new Net({
 // ---------- start, join, leave ----------
 const myName = () => cleanName($('name').value) || G.HEROES[hero].name;
 function begin(newMode) {
-   mode = newMode; net.stopScan(); busy = false; seen = null; keys.clear(); inp.fire = inp.dash = false; mouse.down = false; view.snap(); $('menu').hidden = true; $('hud').hidden = false; $('menuBtn').hidden = false; $('pad').hidden = !touch; document.activeElement?.blur(); document.body.classList.toggle('playing', !touch); $('aim').style.setProperty('--c', G.HEROES[me].color); lockMouse(); history.replaceState(null, '', urlFor(hall));
+   mode = newMode; net.stopScan(); busy = false; seen = null; keys.clear(); inp.fire = inp.dash = false; mouse.down = mouse.walk = false; view.snap(); $('menu').hidden = true; $('hud').hidden = false; $('menuBtn').hidden = false; $('pad').hidden = !touch; document.activeElement?.blur(); document.body.classList.toggle('playing', !touch); $('aim').style.setProperty('--c', G.HEROES[me].color); lockMouse(); history.replaceState(null, '', urlFor(hall));
    floorBanner();
 }
 const urlFor = h => { const q = new URLSearchParams(location.search); h >= 0 ? q.set('hall', h + 1) : q.delete('hall'); const s = q.toString(); return location.pathname + (s ? '?' + s : ''); };
@@ -131,14 +131,14 @@ function nextToast() { const el = $('toast'); if (!toasts.length) return; el.tex
 const KEY = { KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r', Space: 'fire', ShiftLeft: 'dash', ShiftRight: 'dash', KeyE: 'spec', KeyQ: 'spec' };
 const playing = () => mode === 'host' || mode === 'client' || mode === 'moving';
 addEventListener('keydown', e => { if (!playing() || $('pause').open) return; if (e.code === 'Escape') { e.preventDefault(); openPause(); return; } const k = KEY[e.code]; if (!k || e.target.tagName === 'INPUT') return; e.preventDefault(); if (!e.repeat) { if (k === 'spec') inp.spec++; keys.add(k); } });
-addEventListener('keyup', e => keys.delete(KEY[e.code])); addEventListener('blur', () => { keys.clear(); mouse.down = false; });
+addEventListener('keyup', e => keys.delete(KEY[e.code])); addEventListener('blur', () => { keys.clear(); mouse.down = mouse.walk = false; });
 const cv = $('c'); const locked = () => document.pointerLockElement === cv;
 // Keep the mouse inside the game. The browser always frees it on Escape, which also opens the menu.
 // Browsers can refuse (no recent click, or too soon after Escape). The next click in the game then tries again.
 function lockMouse() { if (!touch && playing() && !locked() && cv.requestPointerLock) try { cv.requestPointerLock()?.catch?.(() => { }); } catch { } }
-document.addEventListener('pointerlockchange', () => { if (locked()) { if (!playing() || $('pause').open) document.exitPointerLock(); } else { mouse.down = false; if (playing()) openPause(); } });
+document.addEventListener('pointerlockchange', () => { if (locked()) { if (!playing() || $('pause').open) document.exitPointerLock(); } else { mouse.down = mouse.walk = false; if (playing()) openPause(); } });
 addEventListener('mousemove', e => { if (touch) return; mouse.on = true; if (locked()) { mouse.x = Math.max(0, Math.min(innerWidth, mouse.x + e.movementX)); mouse.y = Math.max(0, Math.min(innerHeight, mouse.y + e.movementY)); } else { mouse.x = e.clientX; mouse.y = e.clientY; } });
-cv.addEventListener('mousedown', e => { if (!playing() || touch) return; lockMouse(); if (e.button === 0) mouse.down = true; if (e.button === 2) inp.spec++; }); addEventListener('mouseup', () => mouse.down = false); addEventListener('contextmenu', e => { if (playing()) e.preventDefault(); });
+cv.addEventListener('mousedown', e => { if (!playing() || touch) return; lockMouse(); if (e.button === 0) mouse.down = true; if (e.button === 2) mouse.walk = true; if (e.button === 1) { e.preventDefault(); inp.spec++; } }); addEventListener('mouseup', e => { if (e.button === 0) mouse.down = false; if (e.button === 2) mouse.walk = false; }); addEventListener('contextmenu', e => { if (playing()) e.preventDefault(); });
 const stick = { id: null, x: 0, y: 0, ox: 0, oy: 0 }, sEl = $('stick'), press = {};
 const setStick = () => { const k = sEl.firstElementChild; k.style.setProperty('--x', stick.x * 40 + 'px'); k.style.setProperty('--y', stick.y * 40 + 'px'); };
 sEl.addEventListener('pointerdown', e => { stick.id = e.pointerId; sEl.setPointerCapture(e.pointerId); stick.ox = e.clientX; stick.oy = e.clientY; });
@@ -150,6 +150,8 @@ function readInput(h) {
    let mx = (keys.has('r') ? 1 : 0) - (keys.has('l') ? 1 : 0) + stick.x, my = (keys.has('d') ? 1 : 0) - (keys.has('u') ? 1 : 0) + stick.y, fire = keys.has('fire') || press.fire, dash = keys.has('dash') || press.dash, aim = null;
    const gp = [...(navigator.getGamepads?.() || [])].find(g => g?.connected && g.mapping === 'standard');
    if (gp) { const [x, y, rx, ry] = gp.axes, b = i => gp.buttons[i]?.pressed; if (Math.hypot(x, y) > .2) { mx += x; my += y; } if (Math.hypot(rx, ry) > .35) { aim = Math.atan2(ry, rx); fire = true; } fire ||= b(0) || b(7); dash ||= b(1) || b(5); const s = b(3) || b(2); if (s && !padSpec) inp.spec++; padSpec = s; }
+   // Hold right click to walk to the pointer. Movement keys win if both are held.
+   if (mouse.walk && !mx && !my) { const p = view.pick(mouse.x, mouse.y), x = p.x - h.x, y = p.y - h.y, d = Math.hypot(x, y); if (d > .5) { const k = Math.min(1, d / 1.5) / d; mx = x * k; my = y * k; } }
    inp.mx = mx; inp.my = my; inp.dash = !!dash; inp.fire = !!(fire || mouse.down);
    if (mouse.down) { const p = view.pick(mouse.x, mouse.y); aim = Math.atan2(p.y - h.y, p.x - h.x); }
    if (aim === null) { const t = inp.fire && G.nearestTarget(S, h, h.slot === 0 ? 8 : 15); if (t) aim = Math.atan2(t.y - h.y, t.x - h.x); else if (Math.hypot(mx, my) > .15) aim = Math.atan2(my, mx); else if (mouse.on && !touch && !inp.fire) { const p = view.pick(mouse.x, mouse.y); aim = Math.atan2(p.y - h.y, p.x - h.x); } }
@@ -233,10 +235,10 @@ function buildMenu(pics) {
    const mark = () => [...$('pick').children].forEach((b, i) => b.setAttribute('aria-pressed', i === hero)); mark();
    $('name').value = store.get('pseName') || ''; $('name').onkeydown = e => { if (e.key === 'Enter') $('play').click(); };
    const invite = +Q.get('hall') - 1; const ok = invite >= 0 && invite < HALLS.length; if (ok) $('play').textContent = `Join ${HALLS[invite]}`; $('play').onclick = () => { const first = $('play').textContent !== 'Play'; $('play').textContent = 'Play'; enter(first ? invite : undefined); };
-   $('keys').textContent = touch ? 'Left thumb moves. Right thumb attacks, and aims for you.' : 'Move: WASD or arrows. Attack: hold left click, or Space to auto-aim. Dash: Shift. Special: E or right click. Esc frees the mouse. Gamepads work too.';
+   $('keys').textContent = touch ? 'Left thumb moves. Right thumb attacks, and aims for you.' : 'Move: WASD, arrows, or hold right click. Attack: hold left click, or Space to auto-aim. Dash: Shift. Special: E or middle click. Esc frees the mouse. Gamepads work too.';
 }
 const pauseUi = () => { $('sound').textContent = audio.muted ? 'Turn sound on' : 'Turn sound off'; const g = net.guests.size + (mode === 'client' ? 1 : 0); $('where').textContent = `${HALLS[hall]} hall. ` + (g ? 'The fight goes on while this is open.' : 'Paused.'); $('copy').textContent = 'Copy invite link'; };
-function openPause() { if ($('pause').open) return; pauseUi(); $('pause').showModal(); if (locked()) document.exitPointerLock(); }
+function openPause() { if ($('pause').open) return; mouse.down = mouse.walk = false; pauseUi(); $('pause').showModal(); if (locked()) document.exitPointerLock(); }
 $('menuBtn').onclick = openPause; $('resume').onclick = () => { $('pause').close(); lockMouse(); }; $('sound').onclick = () => { audio.toggle(); pauseUi(); }; $('leave').onclick = leave;
 $('copy').onclick = async () => { const u = new URL(location.pathname, location.href); u.searchParams.set('hall', hall + 1); try { await navigator.clipboard.writeText(u.href); $('copy').textContent = 'Copied'; } catch { $('copy').textContent = u.href; } };
 addEventListener('pagehide', () => { if (mode !== 'menu') net.leave(); });
