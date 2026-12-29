@@ -25,7 +25,7 @@ Plain static site. No build step, no framework. Keep it that way.
 
    No CSS changes needed. The grid adds columns and rows by itself.
 4. **Give the project page** a `<title>`, a viewport tag and link-preview tags.
-   Copy the `og:` / `twitter:` block from `comet-courier/index.html`.
+   Copy the `og:` / `twitter:` block from `MoonVibePatrol/index.html`.
    The share image is 1200x630.
 
 Shrink a screenshot to tile size (`pip install pillow`):

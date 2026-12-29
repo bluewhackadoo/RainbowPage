@@ -1,0 +1,8 @@
+{
+  "routes": [
+    { "route": "/comet-courier", "redirect": "/MoonVibePatrol/", "statusCode": 301 },
+    { "route": "/comet-courier/*", "redirect": "/MoonVibePatrol/", "statusCode": 301 },
+    { "route": "/comet_courier", "redirect": "/MoonVibePatrol/", "statusCode": 301 },
+    { "route": "/comet_courier/*", "redirect": "/MoonVibePatrol/", "statusCode": 301 }
+  ]
+}
