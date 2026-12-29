@@ -1,4 +1,4 @@
-// Psepulchre: finding halls, hosting and joining. One browser hosts each hall, the rest connect to it.
+// pNIGHTFALL: finding halls, hosting and joining. One browser hosts each hall, the rest connect to it.
 import { CONFIG, PREFIX, HALLS } from './config.js';
 
 const opts = () => ({ debug: 0, ...(CONFIG.broker || {}), ...(CONFIG.iceServers ? { config: { iceServers: CONFIG.iceServers } } : {}) });

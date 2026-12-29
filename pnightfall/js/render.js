@@ -1,4 +1,4 @@
-// Psepulchre: all drawing. Reads the game state, never changes it.
+// pNIGHTFALL: all drawing. Reads the game state, never changes it.
 import * as T from 'three';
 import { EffectComposer } from '../lib/three/postprocessing/EffectComposer.js';
 import { RenderPass } from '../lib/three/postprocessing/RenderPass.js';

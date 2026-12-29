@@ -8,7 +8,7 @@
 export const CONFIG = { broker: null, iceServers: null };
 
 // Halls are the shared rooms. Bump the version when the network format changes, so old tabs don't mix with new ones.
-export const PREFIX = 'y0h-psepulchre-v1-';
+export const PREFIX = 'y0h-pnightfall-v1-';
 export const HALLS = ['Gnomon', 'Knell', 'Wraith', 'Psyche', 'Tmesis', 'Czar'];
 
 // For testing on this computer only: ?broker=9000

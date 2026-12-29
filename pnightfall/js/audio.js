@@ -1,4 +1,4 @@
-// Psepulchre: all sound is synthesised here. The music is generated live, so it never plays the same way twice.
+// pNIGHTFALL: all sound is synthesised here. The music is generated live, so it never plays the same way twice.
 export function createAudio() {
    let ac, out, music, fx, verb, noise, next = 0, beat = 0, heat = 0, wing = 0, boss = false, muted = false, on = false;
    try { muted = localStorage.getItem('pseMute') === '1'; } catch { }

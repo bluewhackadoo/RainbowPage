@@ -1,4 +1,4 @@
-// Psepulchre: the game rules. No drawing, no DOM, no network, so it also runs in Node.
+// pNIGHTFALL: the game rules. No drawing, no DOM, no network, so it also runs in Node.
 // Distances are world units. One map cell is CELL units. Angles are radians, 0 = +x, on the x/y ground plane.
 
 export const CELL = 2;

@@ -1,4 +1,4 @@
-// Psepulchre: ties the rules, drawing, sound, network and screens together.
+// pNIGHTFALL: ties the rules, drawing, sound, network and screens together.
 import * as G from './sim.js';
 import { createRenderer } from './render.js';
 import { createAudio } from './audio.js';
