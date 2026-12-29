@@ -48,8 +48,8 @@ function begin(newMode) {
    mode = newMode; net.stopScan(); busy = false; seen = null; keys.clear(); inp.fire = inp.dash = false; mouse.down = mouse.walk = false; view.snap(); $('menu').hidden = true; $('muteBtn').hidden = true; $('hud').hidden = false; $('menuBtn').hidden = false; $('pad').hidden = !touch; document.activeElement?.blur(); document.body.classList.toggle('playing', !touch); $('aim').style.setProperty('--c', G.HEROES[me].color); lockMouse(); history.replaceState(null, '', urlFor(hall));
    floorBanner();
 }
-if (/\/index\.html$/i.test(location.pathname)) history.replaceState(null, '', location.pathname.replace(/index\.html$/i, '') + location.search + location.hash);
-const cleanPath = () => location.pathname.replace(/index\.html$/i, '');
+if (location.pathname !== '/pgauntlet/') history.replaceState(null, '', '/pgauntlet/' + location.search + location.hash); // one address, however it was typed
+const cleanPath = () => '/pgauntlet/';
 const urlFor = h => { const q = new URLSearchParams(location.search); h >= 0 ? q.set('hall', h + 1) : q.delete('hall'); const s = q.toString(); return cleanPath() + (s ? '?' + s : ''); };
 async function joinHall(h, resume) {
    const run = session, d = await net.join(h, { hero: resume ? me : hero, name: myName(), resume }, resume ? 7000 : 15000);
@@ -125,14 +125,14 @@ function spreadDemo() { const m = S.map.start; for (let i = 0; i < 4; i++) { con
 function startDemo() { S = G.newGame(Q.has('seed') ? +Q.get('seed') : Math.floor(Math.random() * 1e6)); for (let i = 0; i < 4; i++) G.addHero(S, i, G.HEROES[i].name); spreadDemo(); demo = [{}, {}, {}, {}]; S.ev = []; view?.snap(); }
 
 // ---------- things that happen ----------
-let mySide = -1; // which way my axe goes next, kept in step with the host
+let mySide = -1; // which way my sword goes next, kept in step with the host
 const BIG = 'cbozgdresy';
 function happen(e) {
    const [k, x, y, a, b] = e, h = S.heroes[me]; view.event(e, S, me); if (mode === 'menu') return;
-   const d = h ? Math.hypot(x - h.x, y - h.y) : 0; if (BIG.includes(k) || d < 26) audio.play(k === 'h' ? 'h' : k, a, Math.max(.25, 1 - d / 30));
+   const d = h ? Math.hypot(x - h.x, y - h.y) : 0; if (BIG.includes(k) || d < 26) audio.play(k, a, Math.max(.25, 1 - d / 30), e[5]);
    if (k === 'n') floorBanner();
    else if (k === 'b') { const n = S.braziers.filter(o => o.lit).length || 1; toast('A brazier is lit. Here they come!'); }
-   else if (k === 'o') banner(S.map.boss ? 'Death falls' : 'The way down is open', S.map.boss ? 'One ember earned. Head for the light.' : 'Everyone, head for the light.');
+   else if (k === 'o') banner(S.map.boss ? lord().falls : 'The way down is open', S.map.boss ? 'One ember earned. Head for the light.' : 'Everyone, head for the light.');
    else if (k === 'l') { if (a > 1 && b === me) toast(['Volley: extra shots', 'Speed: faster feet and hands', 'Shield: most damage blocked'][a - 2]); }
    else if (k === 'd') toast(a === me ? (S.heroes.filter(Boolean).length > 1 ? 'You are down. A friend can stand by you.' : 'You are down') : `${S.heroes[a]?.name || 'A friend'} is down. Stand close to help.`);
    else if (k === 'e') toast(a ? `An ember brings you back. ${a} left.` : 'Your last ember brings you back');
@@ -141,12 +141,13 @@ function happen(e) {
 }
 function restartAnim(el) { el.classList.remove('on', 'stay'); void el.offsetWidth; }
 function banner(a, b, stay) { const el = $('banner'); el.children[0].textContent = a; el.children[1].textContent = b; restartAnim(el); el.classList.add(stay ? 'stay' : 'on'); }
-function floorBanner() { banner(S.map.boss ? 'Death' : G.WINGS[G.wingOf(S.floor)], S.map.boss ? 'The P is silent. Death is not.' : S.floor === 1 ? 'Light every brazier to open the way down.' : `Floor ${S.floor}`); }
+const lord = () => G.BOSSES[G.wingOf(S.floor)];
+function floorBanner() { banner(S.map.boss ? lord().name : G.WINGS[G.wingOf(S.floor)], S.map.boss ? lord().line : S.floor === 1 ? 'Light every brazier to open the way down.' : `Floor ${S.floor}`); }
 let toasts = []; function toast(t) { if (mode === 'menu') return; toasts.push(t); if (toasts.length > 3) toasts.shift(); if (toasts.length === 1) nextToast(); }
 function nextToast() { const el = $('toast'); if (!toasts.length) return; el.textContent = toasts[0]; restartAnim(el); el.classList.add('on'); setTimeout(() => { toasts.shift(); nextToast(); }, toasts.length > 1 ? 1300 : 2400); }
 
 // ---------- input ----------
-const KEY = { KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r', Space: 'fire', ShiftLeft: 'dash', ShiftRight: 'dash', KeyE: 'spec', KeyQ: 'spec' };
+const KEY = { KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r', Space: 'dash', KeyF: 'fire', ShiftLeft: 'dash', ShiftRight: 'dash', KeyE: 'spec', KeyQ: 'spec' };
 const playing = () => mode === 'host' || mode === 'client' || mode === 'moving';
 // M toggles mute on the home screen and in the game, but never while typing a name.
 addEventListener('keydown', e => { if (e.code !== 'KeyM' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return; const t = e.target; if (t && (t.tagName === 'INPUT' && t.type !== 'range' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return; e.preventDefault(); toggleMute(); });
@@ -211,7 +212,7 @@ let prev = performance.now(), prevL = prev;
 function advance(now) { let dt = Math.min(.25, (now - prevL) / 1000); prevL = now; while (dt > .0005) { const d = Math.min(dt, 1 / 30); logic(d); dt -= d; } }
 function frame(now) {
    requestAnimationFrame(frame); const dt = Math.min(.1, Math.max(.001, (now - prev) / 1000)); prev = now; advance(performance.now());
-   audio.mood(Math.min(1, S.foes.length / 45), G.wingOf(S.floor), S.map.boss && !S.exit.open);
+   audio.mood(Math.min(1, S.foes.length / 45), S.floor, S.map.boss && !S.exit.open);
    view.draw(S, me, dt, { orbit: mode === 'menu', aim: mode !== 'menu' && mouse.on && !touch ? view.pick(mouse.x, mouse.y) : null }); if (mode !== 'menu') drawHud();
 }
 // A hidden tab gets no animation frames, so a worker keeps the host's world turning.
@@ -223,7 +224,7 @@ const text = (el, t) => { if (el.textContent !== t) el.textContent = t; };
 let miniT = 0, base = null, baseMap = null;
 function drawHud() {
    const lvl = G.levelOf(S.xp), lit = S.braziers.filter(b => b.lit).length, boss = S.foes.find(f => f.type === 4);
-   text($('floor'), S.map.boss ? 'Death’s chamber' : G.WINGS[G.wingOf(S.floor)]);
+   text($('floor'), S.map.boss ? lord().name : G.WINGS[G.wingOf(S.floor)]);
    text($('task'), `Floor ${S.floor}. ` + (S.exit.open ? 'Go down together' : S.map.boss ? 'Bring it down' : `Braziers ${lit}/${S.braziers.length}`) + ` · Embers ${S.embers}`);
    cards.forEach((k, i) => {
       const h = S.heroes[i], d = G.HEROES[i]; k.c.className = 'card' + (h ? '' : ' off') + (i === me ? ' me' : '') + (h && h.charge >= 100 ? ' ready' : '') + (h && h.hp / h.max < .3 ? ' low' : '');
@@ -233,7 +234,7 @@ function drawHud() {
    });
    const am = $('aim'); am.hidden = touch || !mouse.on || $('pause').open; am.style.transform = `translate(${mouse.x}px,${mouse.y}px)`; am.classList.toggle('down', mouse.down);
    $('bSpec').classList.toggle('ready', S.heroes[me]?.charge >= 100);
-   $('bossbar').hidden = !boss; document.body.classList.toggle('bossy', !!boss); if (boss) $('bossbar').querySelector('i').style.transform = `scaleX(${Math.max(0, boss.hp / boss.max)})`;
+   $('bossbar').hidden = !boss; document.body.classList.toggle('bossy', !!boss); if (boss) text($('bossbar').firstElementChild, lord().name); if (boss) $('bossbar').querySelector('i').style.transform = `scaleX(${Math.max(0, boss.hp / boss.max)})`;
    if (S.phase !== 'over' && $('banner').classList.contains('stay')) $('banner').classList.remove('stay');
    if (++miniT % 6 === 0) drawMini();
 }
@@ -258,7 +259,7 @@ function buildMenu(pics) {
    const mark = () => [...$('pick').children].forEach((b, i) => b.setAttribute('aria-pressed', i === hero)); mark();
    $('name').value = store.get('pgaName') || ''; $('name').onkeydown = e => { if (e.key === 'Enter') $('play').click(); };
    const invite = +Q.get('hall') - 1; const ok = invite >= 0 && invite < HALLS.length; if (ok) $('play').textContent = `Join ${HALLS[invite]}`; $('play').onclick = () => { const first = $('play').textContent !== 'Play'; $('play').textContent = 'Play'; enter(first ? invite : undefined); };
-   $('keys').textContent = touch ? 'Left thumb moves. Right thumb attacks, and aims for you.' : 'Move: WASD, arrows, or hold right click. Attack: hold left click, or Space to auto-aim. Dash: Shift. Special: E or middle click. Esc frees the mouse. M mutes sound. Gamepads work too.';
+   $('keys').textContent = touch ? 'Left thumb moves. Right thumb attacks, and aims for you.' : 'Move: WASD, arrows, or hold right click. Attack: hold left click, or F to auto-aim. Dash: Space or Shift. Special: E or middle click. Esc frees the mouse. M mutes sound. Gamepads work too.';
 }
 const syncMute = () => { const b = $('muteBtn'); b.textContent = audio.muted ? 'Unmute' : 'Mute'; b.setAttribute('aria-pressed', audio.muted); b.title = (audio.muted ? 'Unmute' : 'Mute') + ' sound (M)'; };
 for (const [id, k] of [['volMusic', 'music'], ['volFx', 'fx']]) { const r = $(id); r.value = audio.level[k]; r.oninput = () => audio.setLevel(k, +r.value); if (k === 'fx') r.onchange = () => audio.play('h', 20); } // a sample blow, to judge the level by
@@ -274,5 +275,16 @@ try {
    view = createRenderer($('c'), { low: Q.get('q') === '0', touch });
    buildMenu(view.portraits()); pauseUi(); $('menu').hidden = false; drawHalls(); net.scan(); prev = prevL = performance.now(); requestAnimationFrame(frame); $('load').remove();
 } catch (e) { console.error(e); $('load').textContent = 'This game needs WebGL, and your browser could not start it. Try updating it or turning on hardware acceleration.'; }
-// Local testing hook
-if (['localhost', '127.0.0.1'].includes(location.hostname)) window.dbg = { G, net, inp, get S() { return S; }, get mode() { return mode; }, get me() { return me; }, get view() { return view; } };
+// On this computer only: debug hooks, and a way to try any floor at any strength. Menu > Floor and Strength, or the [ and ] keys.
+if (['localhost', '127.0.0.1'].includes(location.hostname)) {
+   window.dbg = { G, net, inp, get S() { return S; }, get mode() { return mode; }, get me() { return me; }, get view() { return view; } };
+   const pick = document.createElement('select'), field = (name, el) => { const l = document.createElement('label'); l.className = 'vol'; l.title = 'Only on this computer'; l.append(name, el); return l; }, build = document.createElement('select');
+   // The level a hero reaches each floor with after clearing everything before it, measured by playing whole runs with a bot
+   const EARNED = [1, 3, 5, 6, 7, 8, 9, 11, 11, 12, 14, 15, 15, 16, 17, 18], lvlFor = f => ({ built: EARNED[f - 1], over: EARNED[f - 1] * 2 + 4, fresh: 1 })[build.value];
+   build.append(new Option('Built up for the floor', 'built'), new Option('Overpowered', 'over'), new Option('Level 1', 'fresh'), new Option('Leave as it is', 'own'));
+   const arm = () => { const lvl = lvlFor(Math.min(16, S.floor)); if (!lvl) return; S.xp = 260 * (lvl - 1) ** 2; S.embers = Math.max(S.embers, 2); for (const h of S.heroes) if (h) { h.hp = h.max = G.HEROES[h.slot].hp + (lvl - 1) * 7; h.charge = 100; h.down = false; } };
+   for (let w = 0; w < 4; w++) { const o = document.createElement('optgroup'); o.label = G.WINGS[w]; for (let f = w * 4 + 1; f < w * 4 + 5; f++) o.append(new Option(G.isBossFloor(f) ? `${f}. Death's chamber` : `Floor ${f}`, f)); pick.append(o); }
+   const hop = f => { if (mode !== 'host') return toast('Only the host can change floors.'); G.setFloor(S, Math.max(1, Math.min(16, f))); arm(); $('pause').close(); };
+   pick.onchange = () => hop(+pick.value); build.onchange = () => { if (mode !== 'host') return toast('Only the host can change strength.'); arm(); $('pause').close(); }; $('menuBtn').addEventListener('click', () => { pick.value = S.floor; }); $('resume').after(field('Floor', pick), field('Strength', build));
+   addEventListener('keydown', e => { if (mode !== 'menu' && !$('pause').open && (e.key === '[' || e.key === ']')) hop(S.floor + (e.key === ']' ? 1 : -1)); });
+}
