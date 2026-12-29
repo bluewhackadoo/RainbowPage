@@ -3,7 +3,7 @@ import * as G from './sim.js';
 import { createRenderer } from './render.js';
 import { createAudio } from './audio.js';
 import { Net, cleanName } from './net.js';
-import { HALLS } from './config.js';
+import { HALLS, VERSION } from './config.js';
 
 const $ = id => document.getElementById(id), Q = new URLSearchParams(location.search), touch = matchMedia('(pointer:coarse)').matches || Q.has('touch');
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { } } };
@@ -82,21 +82,22 @@ async function enter(h) {
       if (run !== session) return;
       const free = o => o.info ? o.info.slots.filter(s => !s).length : 0, live = net.halls.map((o, i) => ({ o, i })).filter(({ o }) => o.state === 'open' && free(o) > 0).sort((a, b) => free(a.o) - free(b.o));
       for (const { i } of live) { say(`Joining ${HALLS[i]}…`); try { await joinHall(i); return; } catch { if (run !== session) return; } }
-      h = net.halls.findIndex(o => o.state !== 'open'); if (h < 0) { say('Every hall is full. Try again in a minute.'); busy = false; return; }
+      const found = net.halls.findIndex(o => o.state === 'linking' || o.state === 'blocked'); h = found >= 0 ? found : net.halls.findIndex(o => o.state !== 'open'); if (h < 0) { say('Every hall is full. Try again in a minute.'); busy = false; return; }
    } else if (net.halls[h].state === 'open' || net.halls[h].state === 'checking') {
       say(`Joining ${HALLS[h]}…`);
       try { await joinHall(h); return; } catch (why) { if (run !== session) return; if (why === 'full') { say(`${HALLS[h]} is full. Pick another hall.`); busy = false; return; } }
    }
    // A slow connection can make a live hall look empty. Only one browser can hold a hall's name, so try to
    // take it first: if someone already has it, there is a game to join.
+   let cut = '';
    for (let k = 0; k < HALLS.length && !net.offline; k++, h = (h + 1) % HALLS.length) {
       say('Opening the hall…'); let why = '';
       try { await net.claim(h); } catch (e) { why = e; }
       if (run !== session) { if (!why) net.hostPeer?.destroy(); return; }
-      if (!why) { say(''); hostGame(h, true); return; }
+      if (!why) { say(''); hostGame(h, true); if (cut) toast(`Couldn’t connect to the game in ${cut}, so this is a new hall`); return; }
       if (why !== 'unavailable-id') break;
       say(`Found players in ${HALLS[h]}. Connecting…`);
-      try { await joinHall(h); return; } catch { if (run !== session) return; }
+      try { await joinHall(h); return; } catch (e) { if (run !== session) return; if (e !== 'full') cut = HALLS[h]; }
    }
    say(''); hostGame(h);
 }
@@ -239,11 +240,12 @@ function drawMini() {
 function drawHalls() {
    if (mode !== 'menu') return; const el = $('halls');
    if (!el.children.length) HALLS.forEach((n, i) => { const b = document.createElement('button'); b.className = 'hall'; b.innerHTML = '<b></b><span></span><div></div>'; b.firstChild.textContent = n; for (const d of G.HEROES) { const s = document.createElement('i'); s.style.setProperty('--c', d.color); b.lastChild.append(s); } b.onclick = () => enter(i); el.append(b); });
-   net.halls.forEach((h, i) => { const b = el.children[i], n = h.info ? h.info.slots.filter(Boolean).length : 0; b.classList.toggle('open', h.state === 'open'); text(b.children[1], h.state === 'open' ? n > 3 ? `Full, floor ${h.info.floor}` : `Live: ${4 - n} open, floor ${h.info.floor}` : h.state === 'empty' ? 'Empty. Start here' : h.state === 'offline' ? 'Offline. Play solo' : 'Checking…'); [...b.lastChild.children].forEach((s, j) => s.classList.toggle('on', !!h.info?.slots[j])); });
-   const live = net.halls.filter(h => h.state === 'open').length; if (!busy) text($('status'), live ? `${live} live ${live > 1 ? 'games' : 'game'}. Play drops you in.` : '');
+   net.halls.forEach((h, i) => { const b = el.children[i], n = h.info ? h.info.slots.filter(Boolean).length : 0; b.classList.toggle('open', ['open', 'linking', 'blocked'].includes(h.state)); text(b.children[1], h.state === 'open' ? n > 3 ? `Full, floor ${h.info.floor}` : `Live: ${4 - n} open, floor ${h.info.floor}` : h.state === 'linking' ? 'Live. Connecting…' : h.state === 'blocked' ? 'Live, but can’t connect' : h.state === 'empty' ? 'Empty. Start here' : h.state === 'offline' ? 'Offline. Play solo' : 'Checking…'); [...b.lastChild.children].forEach((s, j) => s.classList.toggle('on', !!h.info?.slots[j])); });
+   const live = net.halls.filter(h => h.state === 'open').length; if (!busy) text($('status'), live ? `${live} live ${live > 1 ? 'games' : 'game'}. Play drops you in.` : net.halls.some(h => h.state === 'linking') ? 'Found a live game. Connecting…' : net.halls.some(h => h.state === 'blocked') ? 'There is a live game, but this network is blocking the connection. If you use a VPN, try turning it off.' : '');
 }
 function buildMenu(pics) {
    G.HEROES.forEach((d, i) => { const b = document.createElement('button'); b.className = 'hero'; b.style.setProperty('--c', d.color); b.innerHTML = '<img alt=""><b></b><small></small><span></span>'; b.children[0].src = pics[i]; b.children[1].textContent = d.name; b.children[2].textContent = d.role; b.children[3].textContent = d.blurb; b.onclick = () => { hero = i; audio.start(); audio.play('ui'); mark(); }; $('pick').append(b); });
+   const d = new Date(VERSION), z = n => String(n).padStart(2, '0'); $('ver').textContent = `v${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`;
    const mark = () => [...$('pick').children].forEach((b, i) => b.setAttribute('aria-pressed', i === hero)); mark();
    $('name').value = store.get('pseName') || ''; $('name').onkeydown = e => { if (e.key === 'Enter') $('play').click(); };
    const invite = +Q.get('hall') - 1; const ok = invite >= 0 && invite < HALLS.length; if (ok) $('play').textContent = `Join ${HALLS[invite]}`; $('play').onclick = () => { const first = $('play').textContent !== 'Play'; $('play').textContent = 'Play'; enter(first ? invite : undefined); };

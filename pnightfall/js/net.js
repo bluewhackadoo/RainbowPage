@@ -28,16 +28,23 @@ export class Net {
       let p; try { p = await this.me(); } catch (e) { this.offline = true; this.halls.forEach(h => h.state = 'offline'); this.on.halls(); if (this.scanning) this.timer = setTimeout(() => this.scan(), 15000); return; }
       if (!this.scanning) return;
       this.offline = false;
-      HALLS.forEach((_, i) => { if (this.halls[i].state !== 'open') this.probe(p, i); });
+      HALLS.forEach((_, i) => { const h = this.halls[i]; if (h.state !== 'open' && !(h.state === 'linking' && performance.now() - h.at < 20000)) this.probe(p, i); });
       clearTimeout(this.timer); this.timer = setTimeout(() => { if (this.scanning) this.scan(); }, 12000);
    }
    probe(p, i) {
-      const h = this.halls[i]; h.conn?.close(); if (h.state === 'offline') h.state = 'checking';
+      const h = this.halls[i], old = h.conn; h.conn = null; old?.close(); if (h.state === 'offline') h.state = 'checking'; h.at = performance.now();
       const c = h.conn = p.connect(idOf(i), { reliable: true, serialization: 'json', metadata: { probe: 1 } });
-      const empty = () => { if (h.conn === c) { h.state = 'empty'; h.info = null; this.on.halls(); } };
-      const t = setTimeout(() => { if (h.state !== 'open') empty(); }, 3500);
-      const miss = id => { if (id === idOf(i)) { clearTimeout(t); p.off('missing', miss); empty(); } }; p.on('missing', miss);
-      c.on('data', d => { if (d?.t === 'info' && Array.isArray(d.slots) && h.conn === c) { clearTimeout(t); h.state = 'open'; h.info = { slots: d.slots.slice(0, 4).map(n => n ? cleanName(n) : 0), floor: d.floor | 0 }; this.on.halls(); } });
+      const empty = () => { if (h.conn === c) { if (c.peerConnection?.remoteDescription && h.state !== 'open') { h.state = 'blocked'; this.on.halls(); return; } h.state = 'empty'; h.info = null; this.on.halls(); } };
+      // The host's reply comes through the broker, so it proves a game is live even when the direct link
+      // is slow (linking) or never forms (blocked, usually a strict network or a VPN).
+      const t = setInterval(() => {
+         if (h.conn !== c || h.state === 'open') return clearInterval(t);
+         const age = performance.now() - h.at, live = !!c.peerConnection?.remoteDescription, was = h.state;
+         if (live) h.state = age > 12000 || was === 'blocked' ? 'blocked' : 'linking'; else if (age > 3500 && was !== 'blocked') h.state = 'empty';
+         if (h.state !== was) this.on.halls();
+      }, 300);
+      const miss = id => { if (id === idOf(i)) { clearInterval(t); p.off('missing', miss); if (h.conn === c) { h.state = 'empty'; h.info = null; this.on.halls(); } } }; p.on('missing', miss);
+      c.on('data', d => { if (d?.t === 'info' && Array.isArray(d.slots) && h.conn === c) { clearInterval(t); h.state = 'open'; h.info = { slots: d.slots.slice(0, 4).map(n => n ? cleanName(n) : 0), floor: d.floor | 0 }; this.on.halls(); } });
       c.on('close', empty); c.on('error', empty);
    }
    stopScan() { this.scanning = false; clearTimeout(this.timer); for (const h of this.halls) { h.conn?.close(); h.conn = null; h.state = 'checking'; h.info = null; } }

@@ -7,6 +7,9 @@
 //   Everything in this file is public, so never put a long-lived TURN password here.
 export const CONFIG = { broker: null, iceServers: null };
 
+// Shown faintly in the corner, in the player's own time zone. Set it to the current UTC time with every change.
+export const VERSION = '2026-12-29T03:05Z';
+
 // Halls are the shared rooms. Bump the version when the network format changes, so old tabs don't mix with new ones.
 export const PREFIX = 'y0h-pnightfall-v1-';
 export const HALLS = ['Gnomon', 'Knell', 'Wraith', 'Psyche', 'Tmesis', 'Czar'];
