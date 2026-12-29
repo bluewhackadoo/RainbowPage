@@ -50,14 +50,15 @@ function begin(newMode) {
 }
 const urlFor = h => { const q = new URLSearchParams(location.search); h >= 0 ? q.set('hall', h + 1) : q.delete('hall'); const s = q.toString(); return location.pathname + (s ? '?' + s : ''); };
 async function joinHall(h, resume) {
-   const run = session, d = await net.join(h, { hero: resume ? me : hero, name: myName(), resume });
+   const run = session, d = await net.join(h, { hero: resume ? me : hero, name: myName(), resume }, resume ? 7000 : 15000);
    if (run !== session) { net.host?.close(); throw 'left'; }
    hall = h; me = d.slot; hostSlot = d.hs; S = G.blankState(d.fast.sd, d.fast.fl); G.applyFast(S, d.fast, -1); G.applySlow(S, d.slow); S.ev = [];
    S.heroes[me].a = -1.57; begin('client');
    if (me !== hero && !resume) toast(`${G.HEROES[hero].name} was taken, so you are ${G.HEROES[me].name}`);
 }
-function hostGame(h) {
-   hall = h; me = hero; S = G.newGame(Math.floor(Math.random() * 1e6)); S.ev = []; G.addHero(S, me, myName()); S.ev = []; hostSlot = me; waiting = {}; begin('host'); openDoors(h);
+function hostGame(h, open) {
+   hall = h; me = hero; S = G.newGame(Math.floor(Math.random() * 1e6)); S.ev = []; G.addHero(S, me, myName()); S.ev = []; hostSlot = me; waiting = {}; begin('host');
+   if (open) toast(`${HALLS[h]} is open. Friends can drop in.`); else openDoors(h);
 }
 // Start playing at once and register the hall in the background.
 async function openDoors(h, tries = 0) {
@@ -85,6 +86,17 @@ async function enter(h) {
    } else if (net.halls[h].state === 'open' || net.halls[h].state === 'checking') {
       say(`Joining ${HALLS[h]}…`);
       try { await joinHall(h); return; } catch (why) { if (run !== session) return; if (why === 'full') { say(`${HALLS[h]} is full. Pick another hall.`); busy = false; return; } }
+   }
+   // A slow connection can make a live hall look empty. Only one browser can hold a hall's name, so try to
+   // take it first: if someone already has it, there is a game to join.
+   for (let k = 0; k < HALLS.length && !net.offline; k++, h = (h + 1) % HALLS.length) {
+      say('Opening the hall…'); let why = '';
+      try { await net.claim(h); } catch (e) { why = e; }
+      if (run !== session) { if (!why) net.hostPeer?.destroy(); return; }
+      if (!why) { say(''); hostGame(h, true); return; }
+      if (why !== 'unavailable-id') break;
+      say(`Found players in ${HALLS[h]}. Connecting…`);
+      try { await joinHall(h); return; } catch { if (run !== session) return; }
    }
    say(''); hostGame(h);
 }

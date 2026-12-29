@@ -209,8 +209,25 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
    const wingMesh = [-1, 1].map(s => inst(wingGeo(s), matFoe, 170)); matFoe.side = T.DoubleSide;
    const glowBasic = (o = {}) => new T.MeshBasicMaterial({ color: 0xffffff, ...o });
    const shotMesh = { 1: inst(torus(.34, .07, 3.4, 12), glowBasic(), 160, false), 2: inst(torus(1, .07, TAU, 32), glowBasic({ transparent: true, opacity: .85 }), 40, false), 3: inst(new T.OctahedronGeometry(.24), glowBasic(), 160, false), 4: inst(ball(1), glowBasic(), 220, false) };
-   const spire = mergeGeometries([0, 1, 2, 3, 4, 5, 6].map(i => { const a = i / 7 * TAU, h = 1.1 + (i * 7 % 4) * .32; return part(new T.ConeGeometry(.3, h, 4), DARK, { p: [Math.cos(a) * .85, h * .38, Math.sin(a) * .85], r: [Math.sin(a) * .45, i, -Math.cos(a) * .45] }); }).concat([part(ball(.42, 0), 0xffffff, { p: [0, .5, 0], g: 2.6 }), part(new T.CircleGeometry(1.15, 9), 0xffffff, { p: [0, .05, 0], r: [-Math.PI / 2, 0, 0], g: .45 })]));
-   const crackMesh = inst(spire, matFoe, 60);
+   // Generators: crystals bursting up through a broken floor. Base, crystals and orbiting shards are separate, so each can react to damage.
+   const CR = rngFrom(77), facet = g => { if (g.index) g = g.toNonIndexed(); g.computeVertexNormals(); return g; };
+   // A six-sided crystal with an off-centre point. It glows from the root and fades towards the tip.
+   const crystal = (h, w, x, z, lean, dir) => {
+      const g = facet(mergeGeometries([cyl(w, w * .72, h * .72, 6).translate(0, h * .36, 0), cone(w, h * .28, 6).translate(0, h * .86, 0)])), v = g.attributes.position;
+      for (let i = 0; i < v.count; i++) if (v.getY(i) > h * .95) v.setX(i, v.getX(i) + w * .3);
+      g.computeVertexNormals(); const y = Array.from({ length: v.count }, (_, i) => v.getY(i) / h), o = part(g, 0xf2fffb, { p: [x, -.1, z], r: [Math.sin(dir) * lean, 0, -Math.cos(dir) * lean] });
+      y.forEach((k, i) => { const l = (1 - k) ** 2; o.attributes.aGlow.setX(i, .06 + l * 1.15); const c = .5 + k * .5; o.attributes.color.setXYZ(i, c, c, c); }); return o;
+   };
+   const cluster = [crystal(2.5, .36, 0, 0, .1, 1), crystal(1.9, .28, .42, .2, .34, .4), crystal(1.75, .27, -.4, .22, .36, 2.6), crystal(1.6, .25, -.12, -.45, .38, 4.5)];
+   for (let i = 0; i < 9; i++) { const d = i / 9 * TAU + CR() * .4, q = .66 + CR() * .22; cluster.push(crystal(.6 + CR() * .65, .12 + CR() * .08, Math.cos(d) * q, Math.sin(d) * q, .55 + CR() * .35, d)); }
+   const wreck = [part(new T.CircleGeometry(1.12, 11), 0x9fb5b0, { p: [0, .03, 0], r: [-Math.PI / 2, 0, 0], g: .9 })];
+   for (let i = 0; i < 11; i++) { const d = i / 11 * TAU + CR() * .25, q = 1.22 + CR() * .2, w = .5 + CR() * .35; wreck.push(part(facet(new T.CylinderGeometry(w * .62, w * .78, .24 + CR() * .16, 5)), 0x4a5a5e, { p: [Math.cos(d) * q, .13 + CR() * .08, Math.sin(d) * q], r: [Math.sin(d) * -.42, CR() * 6, Math.cos(d) * .42], s: [1, 1, .8] })); }
+   for (let i = 0; i < 9; i++) { const d = CR() * TAU, q = 1.75 + CR() * .7; wreck.push(part(facet(new T.IcosahedronGeometry(.08 + CR() * .11, 0)), 0x4a5a5e, { p: [Math.cos(d) * q, .07, Math.sin(d) * q] })); }
+   // Forked glowing cracks across the floor
+   for (let i = 0; i < 7; i++) { let d = i / 7 * TAU + CR() * .5, x = Math.cos(d) * 1.2, z = Math.sin(d) * 1.2, w = .13; for (let k = 0; k < 4; k++) { const l = .42 + CR() * .25, nx = x + Math.cos(d) * l, nz = z + Math.sin(d) * l; wreck.push(part(new T.PlaneGeometry(l * 1.08, w), 0xffffff, { p: [(x + nx) / 2, .045, (z + nz) / 2], r: [-Math.PI / 2, 0, -d], g: 1.25 - k * .27 })); x = nx; z = nz; w *= .66; d += (CR() - .5) * 1.5; } }
+   const orbit = mergeGeometries([0, 1, 2, 3, 4].map(i => { const d = i / 5 * TAU; return part(facet(new T.OctahedronGeometry(.13 + i % 2 * .05)), 0xffffff, { p: [Math.cos(d) * 1.15, Math.sin(i * 2.3) * .22, Math.sin(d) * 1.15], r: [i, 0, .4], s: [.7, 1.9, .7], g: 1 }); }));
+   const crackMesh = inst(mergeGeometries(cluster), matFoe, 60), wreckMesh = inst(mergeGeometries(wreck), matFoe, 60, false), orbitMesh = inst(orbit, matFoe, 60, false);
+   wreckMesh.receiveShadow = true;
    const lootGeo = [mergeGeometries([part(lathe([[0, 0], [.3, .04], [.36, .3], [.12, .58], [.14, .75]], 12), LOOT_GLOW[0], { g: 1.2 }), part(cyl(.11, .11, .16), BONE, { p: [0, .8, 0] })]), mergeGeometries([part(new T.OctahedronGeometry(.3), LOOT_GLOW[1], { p: [0, .5, 0], s: [.7, 1.7, .7], g: 1.8 })]), ...[2, 3, 4].map(k => mergeGeometries([part(torus(.38, .07), 0xcaa65a, { p: [0, .6, 0], g: .3 }), part(k === 2 ? new T.TetrahedronGeometry(.26) : k === 3 ? ball(.21, 0) : box(.28, .28, .28), LOOT_GLOW[k], { p: [0, .6, 0], g: 3 })]))];
    const lootMesh = lootGeo.map(g => inst(g, matFoe, 60));
 
@@ -335,7 +352,7 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
             if (h.relic >= 0 && Math.random() < dt * 30) { const a = Math.random() * TAU; COL.set(LOOT_GLOW[h.relic + 2]); sparks.add(h.x + Math.cos(a), .2, h.y + Math.sin(a), 0, 2.4, 0, .32, .8, COL, 0); }
             if (h.charge >= 100 && !h.down && Math.random() < dt * 14) { const a = t * 6 + Math.random(); COL.set(HEROES[i].color); sparks.add(h.x + Math.cos(a) * 1.05, .15, h.y + Math.sin(a) * 1.05, 0, 1, 0, .34, .6, COL, 0); } });
          // foes
-         for (const m of [...foeMesh, ...wingMesh, crackMesh, ...lootMesh, ...Object.values(shotMesh)]) m.count = 0;
+         for (const m of [...foeMesh, ...wingMesh, crackMesh, wreckMesh, orbitMesh, ...lootMesh, ...Object.values(shotMesh)]) m.count = 0;
          boss.group.visible = false; const frozen = S.freeze > 0;
          for (const f of S.foes) { if (f.hp <= 0) continue;
             const v = f.hit > 0 ? 2.1 : frozen ? .45 : 1; COL.setRGB(v, v, v * (frozen ? .7 : 1)); const ry = Math.PI / 2 - f.a, w = frozen || f.stun > 0 ? 0 : t;
@@ -344,7 +361,15 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
             else if (f.type === 1) { const y = 1.35 + Math.sin(w * 3 + f.id) * .25, fl = Math.sin(t * 24 + f.id) * .85 * (w ? 1 : .1); put(foeMesh[1], f.x, y, f.y, ry, 1.15, COL); put(wingMesh[0], f.x, y, f.y, ry, 1.15, COL, 0, -fl); put(wingMesh[1], f.x, y, f.y, ry, 1.15, COL, 0, fl); }
             else if (f.type === 2) put(foeMesh[2], f.x, .12 + Math.sin(w * 2 + f.id) * .1, f.y, ry, 1.05, COL, .1);
             else { const b = w * 5 + f.id, up = f.mode === 1; if (up && Math.random() < dt * 25) sparks.burst(f.x, .2, f.y, 2, 3, .3, .4, FOE_GLOW[3]); put(foeMesh[3], f.x, 0, f.y, ry, 1, COL, up ? -.28 : f.mode === 2 ? .35 : 0, Math.sin(b) * .09); } }
-         for (const c of S.cracks) if (c.hp > 0) { const k = c.hit > 0 ? 3 : .8 + Math.sin(t * 3 + c.id) * .2; COL.set(W.glow).multiplyScalar(k); put(crackMesh, c.x, 0, c.y, c.id, .75 + .3 * c.hp / c.max, COL); if (Math.random() < dt * 5 && Math.hypot(c.x - cur.x, c.y - cur.z) < 22) { COL.set(W.glow); sparks.add(c.x + (Math.random() - .5) * 1.4, .3, c.y + (Math.random() - .5) * 1.4, 0, 2.2, 0, .32, 1.1, COL, 0); } }
+         for (const c of S.cracks) {
+            // A smashed generator leaves its dead rubble behind
+            if (c.hp <= 0) { put(wreckMesh, c.x, -.02, c.y, c.id * 2.4, .95, COL.setRGB(.012, .013, .015)); continue; }
+            const left = c.hp / c.max, hit = c.hit > 0, near = Math.hypot(c.x - cur.x, c.y - cur.z) < 24, beat = frozen ? .6 : .85 + Math.sin(t * (3 + (1 - left) * 9) + c.id) * .2, jig = hit ? .07 : 0, x = c.x + (Math.random() - .5) * jig, z = c.y + (Math.random() - .5) * jig;
+            COL.set(W.glow).lerp(WHITE, .04).multiplyScalar(hit ? 1.8 : beat); put(wreckMesh, c.x, 0, c.y, c.id * 2.4, 1, COL);
+            COL.set(W.glow).lerp(WHITE, .2).multiplyScalar(hit ? 1.8 : beat * .9); const k = .8 + left * .2; put(crackMesh, x, 0, z, c.id * 2.4, k, COL, 0, 0, .5 + left * .55);
+            put(orbitMesh, c.x, .9 + left * .7 + Math.sin(t * 1.6 + c.id) * .14, c.y, frozen ? c.id : t * (.9 + (1 - left) * 2) + c.id, 1, COL);
+            if (near && Math.random() < dt * (4 + (1 - left) * 14)) { COL.set(W.glow); const a = Math.random() * TAU; sparks.add(c.x + Math.cos(a) * .9, .2, c.y + Math.sin(a) * .9, Math.cos(a) * .3, 1.9, Math.sin(a) * .3, .3, 1, COL, 0); }
+         }
          for (const l of S.loot) put(lootMesh[l.k], l.x, .15 + Math.sin(t * 2.5 + l.id) * .12, l.y, t * 1.5 + l.id, 1.15, WHITE);
          for (const s of S.shots) { const a = Math.atan2(s.vy, s.vx);
             if (s.k === 1) { COL.set(HEROES[1].color).multiplyScalar(1.6); put(shotMesh[1], s.x, 1.1, s.y, t * 26 + s.id, 1, COL, Math.PI / 2); }
@@ -352,7 +377,7 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
             else if (s.k === 3) { COL.set(HEROES[3].color).multiplyScalar(1.5); put(shotMesh[3], s.x, 1.1, s.y, Math.PI / 2 - a, .9, COL, Math.PI / 2, 0, 2); }
             else { COL.set(s.k === 5 ? FOE_GLOW[4] : FOE_GLOW[2]).multiplyScalar(1.35 + Math.sin(t * 20) * .25); put(shotMesh[4], s.x, 1.1, s.y, 0, s.r * .85, COL); }
             if (Math.random() < dt * 28) { COL.set(s.slot >= 0 ? HEROES[s.slot].color : s.k === 5 ? FOE_GLOW[4] : FOE_GLOW[2]); sparks.add(s.x, 1.1, s.y, 0, .3, 0, .3, .32, COL, 0); } }
-         for (const m of [...foeMesh, ...wingMesh, crackMesh, ...lootMesh, ...Object.values(shotMesh)]) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
+         for (const m of [...foeMesh, ...wingMesh, crackMesh, wreckMesh, orbitMesh, ...lootMesh, ...Object.values(shotMesh)]) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
          // braziers, exit
          S.braziers.forEach((b, i) => { const o = bz[i]; if (!o) return; o.fill.scale.setScalar(Math.max(.01, b.lit ? .01 : b.p)); o.zone.material.opacity = b.lit ? 0 : .3 + Math.sin(t * 3) * .15; if (b.lit || b.p > .02) { const k = b.lit ? 1 : b.p; if (Math.hypot(b.x - cur.x, b.y - cur.z) < 26 && Math.random() < dt * 75 * k) { COL.set(Math.random() < .3 ? 0xffe08a : 0xff7a20); sparks.add(b.x + (Math.random() - .5) * .9, 1.6, b.y + (Math.random() - .5) * .9, (Math.random() - .5) * .8, 2.6 + Math.random() * 2, (Math.random() - .5) * .8, .95 * k, .75, COL, -1); } } });
          exitG.rings.forEach((r, i) => { r.position.y = lerp(r.position.y, S.exit.open ? .02 - i * .32 : .02 + i * .035, Math.min(1, dt * 2)); r.rotation.y = S.exit.open ? t * .3 * (i % 2 ? 1 : -1) : 0; });

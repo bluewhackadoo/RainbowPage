@@ -43,11 +43,11 @@ export class Net {
    stopScan() { this.scanning = false; clearTimeout(this.timer); for (const h of this.halls) { h.conn?.close(); h.conn = null; h.state = 'checking'; h.info = null; } }
 
    // ---------- guest ----------
-   async join(hall, meta) {
+   async join(hall, meta, wait = 15000) {
       const p = await this.me();
       return new Promise((ok, no) => {
          const c = p.connect(idOf(hall), { reliable: true, serialization: 'json', metadata: { join: 1, ...meta } });
-         const t = setTimeout(() => fail('timeout'), 7000), miss = id => { if (id === idOf(hall)) fail('empty'); };
+         const t = setTimeout(() => fail('timeout'), wait), miss = id => { if (id === idOf(hall)) fail('empty'); };
          const fail = why => { clearTimeout(t); p.off('missing', miss); c.close(); no(why); };
          p.on('missing', miss); let inGame = false; c.on('close', () => inGame ? this.lost(c) : fail('closed')); c.on('error', () => inGame ? this.lost(c) : fail('error'));
          c.on('data', d => {
