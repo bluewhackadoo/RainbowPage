@@ -6,7 +6,8 @@ import { UnrealBloomPass } from '../lib/three/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from '../lib/three/postprocessing/OutputPass.js';
 import { ShaderPass } from '../lib/three/postprocessing/ShaderPass.js';
 import { mergeGeometries } from '../lib/three/utils/BufferGeometryUtils.js';
-import { CELL, HEROES, FOES, wingOf, rngFrom } from './sim.js';
+import { heroModel, foeGeos, deathBoss, discGeo, arrowGeo, charMat, glowMat, hallLight, setDetail, part, plate, lathe, box, ball, cyl, cone, torus, FOE_GLOW, BONE, TAU, lerp } from './characters.js';
+import { CELL, HEROES, FOES, wingOf, rngFrom, solid } from './sim.js';
 
 // One look per wing: floor tint, wall tint, glow, sky light, fog
 const WINGS = [
@@ -15,11 +16,10 @@ const WINGS = [
    { floor: 0x6a6278, wall: 0x3e3850, glow: 0x8a70ff, sky: 0x9aa0d8, fog: 0x06050c },
    { floor: 0x8a7a4a, wall: 0x5a4a28, glow: 0xffd24a, sky: 0xf0d080, fog: 0x0a0804 },
 ];
-const FOE_GLOW = [0xb8e8ff, 0xc8a060, 0xff4a28, 0x8ad0ff, 0xff3355];
 const WALL = 2.4; // wall height
 const LOOT_GLOW = [0xffb04a, 0xffe08a, 0xffe14d, 0x4dffb0, 0x6ab0ff];
 const V = new T.Vector3(), M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), SC = new T.Vector3(), COL = new T.Color(), WHITE = new T.Color(1, 1, 1);
-const lerp = (a, b, k) => a + (b - a) * k, TAU = Math.PI * 2;
+const IRON = 0x39434a;
 
 // ---------- procedural stone: flagstones, normal map, glowing veins. Tiles seamlessly. ----------
 function stone(size, cells, seed) {
@@ -62,329 +62,6 @@ function stone(size, cells, seed) {
    return { map: tex(map, true), normalMap: tex(nor), roughnessMap: tex(rough), emissiveMap: tex(glow) };
 }
 
-// ---------- small model helpers ----------
-// Every part becomes one merged mesh with colour and glow stored per vertex, so a whole monster is one draw call.
-function part(geo, color, { p = [0, 0, 0], r = [0, 0, 0], s = 1, g = 0 } = {}) {
-   geo = geo.index ? geo.toNonIndexed() : geo.clone();
-   for (const k of Object.keys(geo.attributes)) if (!['position', 'normal'].includes(k)) geo.deleteAttribute(k);
-   geo.applyMatrix4(M.compose(V.set(...p), Q.setFromEuler(E.set(...r)), Array.isArray(s) ? SC.set(...s) : SC.setScalar(s)));
-   // A missing normal turns into an invalid pixel on the graphics card, so point any bad one up
-   const N = geo.attributes.normal; for (let i = 0; i < N.count; i++) if (!(Math.hypot(N.getX(i), N.getY(i), N.getZ(i)) > .01)) N.setXYZ(i, 0, 1, 0);
-   const n = geo.attributes.position.count, c = new T.Color(color), col = new Float32Array(n * 3), gl = new Float32Array(n).fill(g);
-   for (let i = 0; i < n; i++) c.toArray(col, i * 3);
-   geo.setAttribute('color', new T.BufferAttribute(col, 3)); geo.setAttribute('aGlow', new T.BufferAttribute(gl, 1));
-   return geo;
-}
-const lathe = (pts, n = 14) => new T.LatheGeometry(pts.map(p => new T.Vector2(...p)), n);
-const box = (x, y, z) => new T.BoxGeometry(x, y, z), ball = (r, d = 1) => new T.IcosahedronGeometry(r, d), cyl = (a, b, h, n = 8) => new T.CylinderGeometry(a, b, h, n), cone = (r, h, n = 6) => new T.ConeGeometry(r, h, n), torus = (r, t, a = TAU, n = 20) => new T.TorusGeometry(r, t, 6, n, a);
-function plate(pts, d = .05) { const s = new T.Shape(pts.map(p => new T.Vector2(...p))); const g = new T.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }); g.translate(0, 0, -d / 2); return g; }
-function glowMat(opts = {}) {
-   const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: .15, ...opts });
-   m.onBeforeCompile = s => {
-      s.vertexShader = 'attribute float aGlow; varying float vGlow;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;');
-      s.fragmentShader = 'varying float vGlow;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vGlow; float rim = pow(clamp(1. - abs(dot(normalize(vNormal + 1e-5), normalize(vViewPosition))), 0., 1.), 3.); totalEmissiveRadiance += vColor.rgb * rim * .55;');
-   };
-   return m;
-}
-
-const BONE = 0xd9ccb0, IRON = 0x39434a, DARK = 0x1a2024;
-// Heroes face +z. Returns { group, tick(h, t, dt) }.
-// Castle-era heroes: each limb, weapon and cape is its own merged mesh, so armour, cloth and leather keep one draw call per moving part.
-function heroModel(slot, mat) {
-   const g = new T.Group(), body = new T.Group(), c = HEROES[slot].color, add = (geos, to = body) => { const m = new T.Mesh(mergeGeometries(geos), mat); m.castShadow = true; to.add(m); return m; };
-   g.add(body); const legs = [], arms = [];
-   const limb = (list, parent, x, y, z) => { const p = new T.Group(); p.position.set(x, y, z); parent.add(p); list.push(p); return p; };
-   const STEEL = 0xaeb8c2, STEEL_D = 0x6c7680, STEEL_L = 0xd6dee6, IROND = 0x3c444c, GOLD = 0xd4aa4e, BRASS = 0xb8903e, LEATH = 0x5a3a22, LEATH_D = 0x3a2414, WOOD = 0x6a4526, LINEN = 0xd8ccb0;
-   const studs = (n, rad, y, col, size = .035, z = 1) => Array.from({ length: n }, (_, i) => { const a = i / n * TAU; return part(ball(size, 0), col, { p: [Math.cos(a) * rad, y, Math.sin(a) * rad * z] }); });
-   // Articulated leg: cuisse, knee cop, greave and sabaton (or boot), swinging from the hip.
-   const leg = (x, o) => {
-      const p = limb(legs, g, x, .8, 0), w = o.w;
-      add([part(cyl(w * .95, w * .8, .36, 8), o.thigh, { p: [0, -.17, 0] }), part(ball(w * .95, 0), o.knee, { p: [0, -.38, .05], s: [1.1, .8, 1.05] }), part(box(w * .9, .07, .06), o.trim, { p: [0, -.38, w * .95] }),
-         part(cyl(w * .72, w * .92, .34, 8), o.shin, { p: [0, -.57, .01] }), part(box(w * 1.7, .13, w * 2.2), o.foot, { p: [0, -.735, .07] }), part(cone(w * .85, w * 1.3, 4), o.foot, { p: [0, -.735, w * 1.55 + .07], r: [Math.PI / 2, Math.PI / 4, 0], s: [1, 1, .45] }),
-         ...(o.extra || [])], p);
-      return p;
-   };
-   // Arm hanging from the shoulder, with a rerebrace, couter and vambrace.
-   const armAt = (x, y, o) => {
-      const p = limb(arms, body, x, y, 0), w = o.w;
-      add([part(cyl(w * .9, w * .78, .34, 8), o.upper, { p: [0, -.17, 0] }), part(ball(w * .85, 0), o.elbow, { p: [0, -.36, .02], s: [1, .85, 1] }), part(cyl(w * .7, w * .86, .3, 8), o.fore, { p: [0, -.52, .03], r: [-.15, 0, 0] }), part(ball(w * .8, 0), o.hand, { p: [0, -.7, .07] }), ...(o.extra || [])], p);
-      return p;
-   };
-   const weapon = new T.Group(); body.add(weapon); const spin = new T.Group(); body.add(spin);
-   let cape = null;
-   const capeAt = (geos, y, z) => { cape = new T.Group(); cape.position.set(0, y, z); body.add(cape); add(geos, cape); };
-
-   if (slot === 0) {
-      // Warrior: gothic plate knight. Visored greathelm with a crimson crest, layered pauldrons, ridged breastplate,
-      // gorget, faulds and tassets over a crimson tabard, sabatons, and a bearded battle axe.
-      const CRIM = 0x8e1a1a, CRIM_D = 0x5e1010;
-      for (const s of [-1, 1]) leg(s * .3, { w: .21, thigh: STEEL_D, knee: STEEL, trim: GOLD, shin: STEEL, foot: STEEL_D, extra: [part(box(.2, .05, .3), GOLD, { p: [0, -.66, .17] }), part(cyl(.2, .22, .08, 8), LEATH, { p: [0, -.3, 0] })] });
-      add([
-         // tabard and faulds
-         part(lathe([[0, .5], [.5, .52], [.56, .78], [.5, 1.0]], 12), CRIM_D, { s: [1, 1, .84] }),
-         part(box(.34, .52, .05), CRIM, { p: [0, .74, .47] }), part(box(.05, .52, .02), GOLD, { p: [-.15, .74, .5] }), part(box(.05, .52, .02), GOLD, { p: [.15, .74, .5] }), part(box(.34, .05, .02), GOLD, { p: [0, .5, .5] }),
-         part(box(.3, .5, .05), CRIM, { p: [0, .74, -.45] }),
-         part(lathe([[.5, .78], [.57, .9], [.52, 1.02]], 12), STEEL_D, { s: [1, 1, .86] }), part(lathe([[.47, .9], [.55, 1.0], [.5, 1.1]], 12), STEEL, { s: [1, 1, .86] }),
-         // tassets: three lames each side, riveted
-         ...[-1, 1].flatMap(s => [part(box(.26, .2, .08), STEEL, { p: [s * .36, .84, .3], r: [.15, s * -.5, s * .1] }), part(box(.24, .18, .08), STEEL_D, { p: [s * .4, .66, .27], r: [.1, s * -.5, s * .12] }), part(ball(.035, 0), GOLD, { p: [s * .36, .9, .36] })]),
-         // belt and buckle
-         part(torus(.53, .045, TAU, 18), LEATH_D, { p: [0, 1.0, 0], r: [Math.PI / 2, 0, 0], s: [1, .86, 1] }), part(box(.16, .13, .05), GOLD, { p: [0, 1.0, .47] }), part(box(.08, .06, .03), LEATH_D, { p: [0, 1.0, .5] }),
-         // breastplate with a central ridge, gold trim and rivets
-         part(lathe([[.46, 1.02], [.56, 1.14], [.6, 1.34], [.54, 1.54], [.36, 1.66]], 14), STEEL, { s: [1, 1, .82] }),
-         part(box(.06, .5, .07), STEEL_L, { p: [0, 1.34, .47] }), part(cone(.05, .16, 4), STEEL_L, { p: [0, 1.1, .47], r: [Math.PI, 0, Math.PI / 4] }),
-         part(torus(.55, .028, TAU, 20), GOLD, { p: [0, 1.1, 0], r: [Math.PI / 2, 0, 0], s: [1, .84, 1] }),
-         part(box(.05, .34, .04), GOLD, { p: [-.2, 1.42, .43], r: [0, 0, -.55] }), part(box(.05, .34, .04), GOLD, { p: [.2, 1.42, .43], r: [0, 0, .55] }),
-         ...studs(8, .5, 1.18, GOLD, .03, .82),
-         // gorget
-         part(lathe([[.3, 1.6], [.34, 1.66], [.3, 1.76], [.24, 1.8]], 12), STEEL_D),
-         // layered pauldrons with ridges
-         ...[-1, 1].flatMap(s => [
-            part(ball(.34, 1), STEEL, { p: [s * .66, 1.56, 0], s: [1.15, .72, 1.05], r: [0, 0, s * -.25] }),
-            part(ball(.3, 1), STEEL_D, { p: [s * .74, 1.42, 0], s: [1.05, .55, 1], r: [0, 0, s * -.35] }),
-            part(torus(.3, .025, Math.PI, 12), GOLD, { p: [s * .66, 1.6, 0], r: [Math.PI / 2, 0, 0], s: [1.15, 1.05, 1] }),
-            part(cone(.06, .2, 5), STEEL_L, { p: [s * .7, 1.8, 0], r: [0, 0, s * -.3] }),
-         ]),
-         // greathelm: skull, brow ridge, visor with sight slit and breath holes, crown ridge, crest
-         part(lathe([[.27, 0], [.33, .08], [.34, .34], [.28, .52], [.12, .6], [0, .62]], 10), STEEL, { p: [0, 1.72, .03] }),
-         part(box(.6, .07, .1), STEEL_L, { p: [0, 2.04, .3] }),
-         part(box(.56, .2, .08), STEEL_D, { p: [0, 1.93, .31], r: [-.15, 0, 0] }), part(box(.46, .035, .03), 0x0a0c0e, { p: [0, 1.97, .36] }),
-         ...[-1, 1].flatMap(s => [0, 1, 2].map(i => part(box(.035, .035, .03), 0x0a0c0e, { p: [s * (.08 + i * .07), 1.88, .355] }))),
-         part(box(.05, .56, .62), STEEL_L, { p: [0, 2.06, .02] }),
-         part(box(.07, .1, .5), GOLD, { p: [0, 2.36, -.02] }),
-         ...[0, 1, 2, 3, 4].map(i => part(cone(.07 - i * .006, .34 + Math.sin(i / 4 * Math.PI) * .16, 4), CRIM, { p: [0, 2.52 + Math.sin(i / 4 * Math.PI) * .08, .2 - i * .11], r: [-.1 - i * .08, 0, 0], s: [.5, 1, 1] })),
-      ]);
-      // arms
-      for (const s of [-1, 1]) armAt(s * .7, 1.42, { w: .15, upper: STEEL_D, elbow: STEEL, fore: STEEL, hand: LEATH_D, extra: [part(box(.2, .1, .2), STEEL_D, { p: [0, -.66, .08] }), part(cyl(.15, .17, .08, 8), GOLD, { p: [0, -.42, .03] })] });
-      // bearded battle axe: haft with leather grip and langets, steel head with a beard and back spike
-      weapon.position.set(.74, 1.02, .12); weapon.rotation.x = -.25;
-      add([
-         part(cyl(.04, .045, 2.0, 8), WOOD, { p: [0, .1, .55], r: [Math.PI / 2, 0, 0] }),
-         part(cyl(.052, .052, .42, 8), LEATH_D, { p: [0, .02, .1], r: [Math.PI / 2, 0, 0] }),
-         ...[0, 1, 2, 3].map(i => part(torus(.055, .012, TAU, 8), LEATH, { p: [0, .02 + Math.sin(i) * .0, -.06 + i * .1], r: [0, 0, 0] })),
-         part(ball(.07, 0), STEEL_D, { p: [0, -.02, -.46] }),
-         part(box(.07, .07, .42), IROND, { p: [0, .1, 1.22] }),
-         part(cyl(.075, .075, .3, 8), IROND, { p: [0, .1, 1.36] }),
-         // axe blade lies flat, so the bearded crescent reads from the top-down camera
-         part(plate([[-.16, -.09], [.2, -.09], [.42, -.2], [.62, -.34], [.7, -.12], [.66, .16], [.5, .34], [.26, .2], [-.16, .1]]), STEEL, { p: [0, .1, 1.36], r: [-Math.PI / 2, 0, 0] }),
-         part(plate([[.5, .34], [.66, .16], [.7, -.12], [.62, -.34], [.6, -.12], [.58, .12], [.46, .27]]), STEEL_L, { p: [0, .128, 1.36], r: [-Math.PI / 2, 0, 0], g: .2 }),
-         part(cone(.055, .24, 4), STEEL_L, { p: [-.26, .1, 1.36], r: [0, 0, Math.PI / 2] }),
-         part(box(.1, .12, .12), GOLD, { p: [0, .1, 1.36] }),
-      ], weapon);
-      capeAt([
-         part(plate([[-.4, 0], [.4, 0], [.56, -1.2], [.3, -1.3], [0, -1.22], [-.3, -1.3], [-.56, -1.2]]), CRIM, { r: [.12, 0, 0] }),
-         part(plate([[-.4, 0], [.4, 0], [.42, -.1], [-.42, -.1]]), GOLD, { p: [0, 0, .005] }),
-         part(plate([[-.36, -.02], [.36, -.02], [.5, -1.16], [-.5, -1.16]]), CRIM_D, { p: [0, 0, -.03], r: [.12, 0, 0] }),
-      ], 1.62, -.36);
-   } else if (slot === 1) {
-      // Elf: hooded forest ranger. Hood with a shoulder clasp, studded brigandine over mail, leather pauldrons,
-      // bracers and boots, a quiver of fletched arrows on the back, and a recurve longbow with a nocked arrow.
-      const GREEN = 0x2c5e30, GREEN_D = 0x1d4222, GREEN_L = 0x3f7a3c, HIDE = 0x6a4a2a, SKIN = 0xe6cfaa;
-      for (const s of [-1, 1]) leg(s * .16, { w: .13, thigh: GREEN_D, knee: HIDE, trim: BRASS, shin: LEATH, foot: LEATH_D, extra: [part(cyl(.13, .15, .16, 8), HIDE, { p: [0, -.62, .01] }), part(box(.1, .04, .12), BRASS, { p: [0, -.6, .15] })] });
-      add([
-         // brigandine torso with rows of brass studs, mail collar and hem
-         part(lathe([[0, .46], [.3, .46], [.27, .78], [.25, 1.0], [.32, 1.26], [.26, 1.44], [.12, 1.52], [0, 1.52]], 10), GREEN),
-         part(lathe([[.3, .46], [.31, .56]], 10), IROND),
-         ...[.66, .86, 1.06, 1.24].flatMap(y => studs(7, y < .8 ? .29 : y < 1.2 ? .27 : .31, y, BRASS, .028, .9)),
-         part(box(.1, .86, .03), HIDE, { p: [0, .98, .29] }),
-         // belts, buckle and pouches
-         part(torus(.29, .035, TAU, 14), LEATH_D, { p: [0, .9, 0], r: [Math.PI / 2, 0, 0], s: [1, .9, 1] }), part(torus(.3, .03, TAU, 14), LEATH, { p: [0, 1.12, 0], r: [Math.PI / 2, .0, .35], s: [1, .9, 1] }),
-         part(box(.09, .08, .03), BRASS, { p: [0, .9, .29] }), part(box(.12, .14, .08), LEATH, { p: [.24, .8, .14] }), part(box(.1, .12, .07), LEATH_D, { p: [-.24, .8, .16] }),
-         // leather pauldrons, two lames each
-         ...[-1, 1].flatMap(s => [part(ball(.2, 1), HIDE, { p: [s * .36, 1.4, 0], s: [1.1, .6, 1], r: [0, 0, s * -.3] }), part(ball(.17, 1), LEATH, { p: [s * .42, 1.3, 0], s: [1, .5, .95], r: [0, 0, s * -.4] }), part(ball(.03, 0), BRASS, { p: [s * .38, 1.47, .1] })]),
-         // head, face shadow inside the hood, pointed ears
-         part(ball(.21, 1), SKIN, { p: [0, 1.68, .03], s: [.9, 1.05, .95] }),
-         part(box(.2, .05, .04), c, { p: [0, 1.69, .22], g: 3.2 }),
-         part(cone(.07, .34, 5), SKIN, { p: [-.25, 1.74, -.04], r: [-.2, 0, 1.25] }), part(cone(.07, .34, 5), SKIN, { p: [.25, 1.74, -.04], r: [-.2, 0, -1.25] }),
-         // hood: peaked cowl with a rolled rim framing the face
-         part(lathe([[.3, -.2], [.32, -.05], [.29, .16], [.2, .34], [.06, .46], [0, .56]], 10), GREEN_D, { p: [0, 1.7, -.06], r: [-.25, 0, 0], s: [1, 1, 1.1] }),
-         part(torus(.25, .045, Math.PI * 1.35, 14), GREEN_L, { p: [0, 1.7, .08], r: [.15, 0, -Math.PI * .17] }),
-         part(cone(.07, .3, 5), GREEN_D, { p: [0, 2.12, -.26], r: [-.9, 0, 0] }),
-         // shoulder clasp and cloak collar
-         part(ball(.07, 0), GOLD, { p: [.2, 1.46, .22] }), part(torus(.05, .015, TAU, 10), GOLD, { p: [.2, 1.46, .25] }),
-         part(lathe([[.3, 0], [.36, .08], [.3, .16]], 10), GREEN_D, { p: [0, 1.4, -.04] }),
-         // quiver on the back, with arrows and feather fletching
-         part(cyl(.1, .12, .72, 8), LEATH, { p: [-.16, 1.2, -.34], r: [.25, 0, .22] }), part(cyl(.125, .125, .08, 8), LEATH_D, { p: [-.24, 1.52, -.43], r: [.25, 0, .22] }), part(torus(.12, .015, TAU, 10), BRASS, { p: [-.2, 1.36, -.39], r: [.25 + Math.PI / 2, 0, .22] }),
-         ...[[-.3, -.42], [-.24, -.47], [-.18, -.44], [-.27, -.36]].flatMap(([x, z], i) => [
-            part(cyl(.012, .012, .5, 5), 0xc8a878, { p: [x, 1.72 + (i % 2) * .05, z], r: [.25, 0, .22] }),
-            part(box(.012, .14, .07), i % 2 ? 0xe8e0c8 : 0xc8302a, { p: [x - .05, 1.95 + (i % 2) * .05, z - .06], r: [.25, 0, .22] }),
-            part(box(.07, .14, .012), i % 2 ? 0xe8e0c8 : 0xc8302a, { p: [x - .05, 1.95 + (i % 2) * .05, z - .06], r: [.25, 0, .22] }),
-         ]),
-      ]);
-      // left arm steadies the bow, right arm draws the string
-      armAt(-.36, 1.34, { w: .1, upper: GREEN, elbow: GREEN_D, fore: LEATH, hand: SKIN, extra: [part(cyl(.1, .11, .22, 8), LEATH_D, { p: [0, -.52, .03] }), part(box(.04, .18, .04), BRASS, { p: [-.1, -.52, .04] })] });
-      armAt(.36, 1.34, { w: .1, upper: GREEN, elbow: GREEN_D, fore: LEATH, hand: SKIN, extra: [part(cyl(.1, .11, .22, 8), LEATH_D, { p: [0, -.52, .03] })] });
-      arms[0].rotation.x = -1.25; arms[1].rotation.x = -.55; arms[1].rotation.z = -.35;
-      // recurve bow in the left hand: curved limbs with recurved tips, bowstring, grip, nocked arrow
-      weapon.position.set(-.4, 1.2, .5);
-      const limbCurve = s => new T.TubeGeometry(new T.CatmullRomCurve3([new T.Vector3(0, s * .12, 0), new T.Vector3(0, s * .36, .07), new T.Vector3(0, s * .58, .02), new T.Vector3(0, s * .72, -.1), new T.Vector3(0, s * .8, -.16)]), 12, .026, 5);
-      add([
-         part(limbCurve(1), 0x8a5a2c), part(limbCurve(-1), 0x8a5a2c),
-         part(cyl(.034, .034, .24, 8), LEATH_D, { p: [0, 0, 0] }),
-         part(cyl(.006, .006, 1.6, 4), LINEN, { p: [0, 0, -.16] }),
-         part(cyl(.012, .012, .95, 5), 0xc8a878, { p: [.04, 0, .3], r: [Math.PI / 2, 0, 0] }),
-         part(cone(.035, .12, 4), STEEL_L, { p: [.04, 0, .82], r: [Math.PI / 2, 0, 0] }),
-         part(box(.01, .08, .12), 0xc8302a, { p: [.04, 0, -.1] }), part(box(.08, .01, .12), 0xe8e0c8, { p: [.04, 0, -.1] }),
-      ], weapon);
-      capeAt([
-         part(plate([[-.3, 0], [.3, 0], [.46, -1.05], [.2, -1.14], [0, -1.06], [-.2, -1.14], [-.46, -1.05]]), GREEN_D, { r: [.1, 0, 0] }),
-         part(plate([[-.28, -.02], [.28, -.02], [.4, -1.0], [-.4, -1.0]]), 0x163318, { p: [0, 0, -.025], r: [.1, 0, 0] }),
-      ], 1.46, -.26);
-   } else if (slot === 2) {
-      // Valkyrie: shieldmaiden in a sculpted steel cuirass with brass filigree, scale faulds, a winged helm,
-      // a blue cape, a round shield with boss, banding and rim studs, and a leaf-bladed spear.
-      const BLUE = 0x2a4f86, BLUE_D = 0x1c3458, BLUE_L = 0x3d6aa8;
-      for (const s of [-1, 1]) leg(s * .2, { w: .16, thigh: IROND, knee: STEEL, trim: BRASS, shin: STEEL_D, foot: LEATH_D, extra: [part(box(.16, .22, .04), STEEL, { p: [0, -.56, .14] })] });
-      add([
-         // mail skirt and scale faulds: three rows of overlapping scales
-         part(lathe([[.3, .42], [.44, .5], [.42, .8], [.38, .98]], 12), IROND, { s: [1, 1, .86] }),
-         ...[.9, .76, .62].flatMap((y, k) => Array.from({ length: 12 }, (_, i) => { const a = (i + (k % 2) * .5) / 12 * TAU, rr = .4 + k * .025; return part(ball(.1, 0), k % 2 ? STEEL_D : STEEL, { p: [Math.cos(a) * rr, y, Math.sin(a) * rr * .86], s: [1, 1.25, .35], r: [0, -a + Math.PI / 2, 0] }); })),
-         // cuirass with brass trim and filigree
-         part(lathe([[.36, .96], [.44, 1.08], [.46, 1.3], [.4, 1.52], [.26, 1.62]], 14), STEEL, { s: [1, 1, .8] }),
-         part(box(.05, .46, .06), STEEL_L, { p: [0, 1.3, .36] }),
-         part(torus(.43, .026, TAU, 18), BRASS, { p: [0, 1.04, 0], r: [Math.PI / 2, 0, 0], s: [1, .82, 1] }),
-         part(torus(.3, .022, TAU, 16), BRASS, { p: [0, 1.56, 0], r: [Math.PI / 2, 0, 0], s: [1, .85, 1] }),
-         ...[-1, 1].flatMap(s => [part(torus(.1, .018, Math.PI * 1.5, 12), BRASS, { p: [s * .18, 1.32, .33], r: [0, s * .3, s * .8] }), part(ball(.035, 0), GOLD, { p: [s * .18, 1.32, .36] })]),
-         part(ball(.06, 0), c, { p: [0, 1.44, .37], g: 1.6 }),
-         // belt
-         part(torus(.4, .035, TAU, 16), LEATH_D, { p: [0, .98, 0], r: [Math.PI / 2, 0, 0], s: [1, .84, 1] }), part(box(.12, .1, .04), GOLD, { p: [0, .98, .36] }),
-         // gorget and pauldrons
-         part(lathe([[.22, 1.58], [.25, 1.64], [.22, 1.72]], 12), STEEL_D),
-         ...[-1, 1].flatMap(s => [part(ball(.25, 1), STEEL, { p: [s * .48, 1.52, 0], s: [1.15, .7, 1], r: [0, 0, s * -.3] }), part(ball(.21, 1), STEEL_D, { p: [s * .54, 1.4, 0], s: [1, .5, .95], r: [0, 0, s * -.4] }), part(torus(.22, .02, Math.PI, 10), BRASS, { p: [s * .48, 1.55, 0], r: [Math.PI / 2, 0, 0], s: [1.15, 1, 1] })]),
-         // winged helm: skull, nasal bar, brow band, cheek guards, feathered wings
-         part(lathe([[.22, 0], [.27, .06], [.27, .28], [.2, .44], [.06, .5], [0, .52]], 12), STEEL, { p: [0, 1.66, .02] }),
-         part(box(.46, .06, .06), BRASS, { p: [0, 1.86, .22] }), part(box(.05, .22, .05), STEEL_L, { p: [0, 1.76, .26] }),
-         part(box(.2, .04, .03), 0x0a0c0e, { p: [0, 1.8, .26] }),
-         ...[-1, 1].map(s => part(box(.06, .22, .16), STEEL_D, { p: [s * .24, 1.72, .1] })),
-         part(box(.04, .12, .46), BRASS, { p: [0, 2.16, -.02] }),
-         ...[-1, 1].flatMap(s => [0, 1, 2, 3].map(i => part(plate([[0, 0], [s * (.34 + i * .1), .2 + i * .07], [s * (.2 + i * .08), .02], [s * (.3 + i * .09), -.1 - i * .03]]), 0xf0f4fa, { p: [s * .24, 1.92, -.06], r: [-.1, s * .35, 0], g: .35 }))),
-         // round shield on the left arm: wood face, steel bands, rim, boss and studs
-         part(cyl(.5, .5, .07, 20), 0x7a5230, { p: [-.62, 1.08, .3], r: [Math.PI / 2, 0, 0] }),
-         part(box(.07, .98, .03), STEEL_D, { p: [-.62, 1.08, .35] }), part(box(.98, .07, .03), STEEL_D, { p: [-.62, 1.08, .35] }),
-         part(torus(.48, .04, TAU, 24), STEEL, { p: [-.62, 1.08, .33] }),
-         part(ball(.13, 1), STEEL_L, { p: [-.62, 1.08, .38], s: [1, 1, .7] }), part(torus(.15, .02, TAU, 14), BRASS, { p: [-.62, 1.08, .36] }),
-         ...Array.from({ length: 8 }, (_, i) => { const a = i / 8 * TAU + Math.PI / 8; return part(ball(.035, 0), BRASS, { p: [-.62 + Math.cos(a) * .42, 1.08 + Math.sin(a) * .42, .36] }); }),
-         ...[-1, 1].map(s => part(box(.3, .2, .02), BLUE_L, { p: [-.62 + s * .2, 1.08 + s * .2, .345], r: [0, 0, -s * Math.PI / 4] })),
-      ]);
-      for (const s of [-1, 1]) armAt(s * .5, 1.4, { w: .11, upper: IROND, elbow: STEEL_D, fore: STEEL, hand: LEATH_D, extra: [part(cyl(.11, .12, .06, 8), BRASS, { p: [0, -.42, .02] })] });
-      arms[0].rotation.x = -.9;
-      // spear: ash shaft, leather grip, wings, leaf-shaped steel head
-      weapon.position.set(.54, 1.02, .1); weapon.rotation.x = -.1;
-      add([
-         part(cyl(.03, .034, 2.5, 8), 0x9a7444, { p: [0, .1, .7], r: [Math.PI / 2, 0, 0] }),
-         part(cyl(.04, .04, .36, 8), LEATH_D, { p: [0, .08, .1], r: [Math.PI / 2, 0, 0] }),
-         part(cyl(.045, .03, .12, 8), STEEL_D, { p: [0, -.02, -.56], r: [-Math.PI / 2, 0, 0] }),
-         part(cyl(.036, .05, .2, 8), IROND, { p: [0, .1, 1.86], r: [Math.PI / 2, 0, 0] }),
-         part(plate([[0, .46], [.1, .26], [.12, .06], [.05, -.08], [-.05, -.08], [-.12, .06], [-.1, .26]]), STEEL_L, { p: [0, .1, 1.98], g: .2 }),
-         part(box(.02, .02, .5), STEEL, { p: [0, .1, 2.16] }),
-         ...[-1, 1].map(s => part(cone(.035, .16, 4), BRASS, { p: [s * .07, .1, 1.9], r: [0, 0, s * -1.9] })),
-      ], weapon);
-      capeAt([
-         part(plate([[-.36, 0], [.36, 0], [.5, -1.2], [.24, -1.28], [0, -1.2], [-.24, -1.28], [-.5, -1.2]]), BLUE, { r: [.12, 0, 0] }),
-         part(plate([[-.36, 0], [.36, 0], [.38, -.08], [-.38, -.08]]), BRASS, { p: [0, 0, .005] }),
-         part(plate([[-.32, -.02], [.32, -.02], [.44, -1.16], [-.44, -1.16]]), BLUE_D, { p: [0, 0, -.03], r: [.12, 0, 0] }),
-      ], 1.58, -.32);
-   } else {
-      // Wizard: high-medieval archmage. Layered royal robes with a gilded hem, a shoulder mantle, a tall pointed hat
-      // with a wide brim, a belt hung with a spellbook, scrolls and a pouch, and a gnarled staff crowned with iron
-      // filigree prongs cradling a glowing crystal.
-      const ROBE = 0x3a2a78, ROBE_D = 0x261a52, ROBE_L = 0x4e3a96, SKIN = 0xead6c0, HAIR = 0xd8d4cc;
-      for (const s of [-1, 1]) leg(s * .16, { w: .12, thigh: ROBE_D, knee: ROBE_D, trim: ROBE_D, shin: ROBE_D, foot: LEATH_D });
-      legs.forEach(l => l.visible = false);
-      add([
-         // outer robe, inner robe panel, gilded hem and embroidered front
-         part(lathe([[.66, .02], [.62, .14], [.52, .5], [.4, .95], [.32, 1.3], [.36, 1.5], [.3, 1.62], [.12, 1.72], [0, 1.72]], 16), ROBE),
-         part(lathe([[.67, .02], [.66, .1]], 16), GOLD, { g: .25 }),
-         part(plate([[-.13, .02], [.13, .02], [.17, 1.3], [-.17, 1.3]]), ROBE_L, { p: [0, .1, .5], r: [-.2, 0, 0] }),
-         part(box(.025, 1.2, .02), GOLD, { p: [-.15, .72, .44], r: [-.2, 0, 0], g: .2 }), part(box(.025, 1.2, .02), GOLD, { p: [.15, .72, .44], r: [-.2, 0, 0], g: .2 }),
-         ...[.3, .6, .9].map(y => part(new T.OctahedronGeometry(.045), GOLD, { p: [0, y, .56 - y * .12], s: [.7, 1.3, .3], g: .3 })),
-         // mantle over the shoulders with gold trim, and a clasp
-         part(lathe([[.46, 0], [.42, .12], [.3, .26], [.2, .3]], 14), ROBE_D, { p: [0, 1.42, -.02] }),
-         part(torus(.45, .025, TAU, 18), GOLD, { p: [0, 1.43, -.02], r: [Math.PI / 2, 0, 0], g: .25 }),
-         part(ball(.06, 0), GOLD, { p: [0, 1.5, .3] }), part(torus(.045, .014, TAU, 10), GOLD, { p: [0, 1.5, .33] }),
-         // sleeves hanging wide
-         ...[-1, 1].map(s => part(cyl(.1, .2, .5, 8), ROBE, { p: [s * .4, 1.14, .06], r: [0, 0, s * .35] })),
-         // belt with buckle, spellbook, scroll case and pouch
-         part(torus(.37, .04, TAU, 16), LEATH_D, { p: [0, 1.08, 0], r: [Math.PI / 2, 0, 0], s: [1, .9, 1] }), part(box(.12, .1, .04), GOLD, { p: [0, 1.08, .36] }),
-         part(box(.2, .26, .07), 0x6a2a1a, { p: [-.3, .92, .2], r: [0, .5, 0] }), part(box(.17, .22, .02), 0xe8dcb8, { p: [-.3, .92, .24], r: [0, .5, 0] }), part(box(.03, .26, .08), GOLD, { p: [-.38, .92, .15], r: [0, .5, 0] }),
-         part(cyl(.045, .045, .26, 8), 0xc8b48a, { p: [.3, .92, .2], r: [0, 0, .2] }), part(cyl(.05, .05, .03, 8), LEATH, { p: [.32, 1.04, .2], r: [0, 0, .2] }),
-         part(box(.13, .13, .08), LEATH, { p: [.2, .94, .3] }),
-         // head, long beard and brows
-         part(ball(.22, 1), SKIN, { p: [0, 1.86, .03], s: [.92, 1.05, .95] }),
-         part(box(.2, .045, .04), c, { p: [0, 1.88, .23], g: 3.2 }),
-         part(cone(.15, .5, 7), HAIR, { p: [0, 1.56, .2], r: [Math.PI, 0, 0], s: [1, 1, .55] }),
-         part(ball(.12, 0), HAIR, { p: [0, 1.76, .2], s: [1.4, .5, .6] }),
-         // tall pointed hat with a wide brim, gold band and a bent tip
-         part(cyl(.56, .58, .045, 18), ROBE_D, { p: [0, 2.06, -.02] }), part(torus(.57, .018, TAU, 24), GOLD, { p: [0, 2.06, -.02], r: [Math.PI / 2, 0, 0], g: .25 }),
-         part(lathe([[.34, 0], [.32, .12], [.26, .4], [.18, .68], [.1, .9], [.03, 1.04], [0, 1.06]], 14), ROBE, { p: [0, 2.07, -.02] }),
-         part(cyl(.33, .345, .1, 14), GOLD, { p: [0, 2.14, -.02], g: .2 }),
-         part(cone(.06, .26, 6), ROBE_L, { p: [.04, 3.1, -.1], r: [-.5, 0, .35] }),
-         part(new T.OctahedronGeometry(.05), c, { p: [0, 2.15, .32], g: 2.4 }),
-      ]);
-      for (const s of [-1, 1]) armAt(s * .42, 1.4, { w: .1, upper: ROBE, elbow: ROBE, fore: ROBE_L, hand: SKIN });
-      arms[1].rotation.x = -.6;
-      // gnarled staff: offset segments, iron bands, three filigree prongs cradling a faceted crystal
-      weapon.position.set(.5, 1.0, .16);
-      add([
-         part(cyl(.035, .045, .8, 7), 0x4a3018, { p: [0, -.3, .1], r: [Math.PI / 2, 0, 0] }),
-         part(cyl(.032, .038, .7, 7), 0x543820, { p: [.02, -.26, .82], r: [Math.PI / 2 + .06, 0, 0] }),
-         part(cyl(.03, .034, .6, 7), 0x4a3018, { p: [.0, -.2, 1.44], r: [Math.PI / 2 - .05, 0, 0] }),
-         part(ball(.055, 0), 0x3a2612, { p: [.02, -.27, .48] }), part(ball(.05, 0), 0x3a2612, { p: [.01, -.23, 1.16] }),
-         part(cyl(.045, .045, .05, 8), IROND, { p: [.0, -.19, 1.7], r: [Math.PI / 2, 0, 0] }),
-         ...[0, 1, 2].map(i => { const a = i / 3 * TAU; return part(torus(.1, .016, Math.PI * .8, 10), IROND, { p: [Math.cos(a) * .07, -.16 + Math.sin(a) * .07, 1.86], r: [0, a, Math.PI * .6] }); }),
-         ...[0, 1, 2].map(i => { const a = i / 3 * TAU; return part(cone(.022, .16, 5), 0x555e66, { p: [Math.cos(a) * .1, -.16 + Math.sin(a) * .1, 1.98], r: [Math.sin(a) * -.5, 0, Math.cos(a) * .5] }); }),
-         part(new T.OctahedronGeometry(.15, 0), c, { p: [0, -.16, 1.92], s: [.85, .85, 1.35], g: 4.2 }),
-         part(new T.OctahedronGeometry(.07, 0), 0xfff4d0, { p: [0, -.16, 1.92], s: [.85, .85, 1.3], g: 5 }),
-      ], weapon);
-      spin.position.y = 1.25; add([0, 1, 2, 3, 4].map(i => part(new T.OctahedronGeometry(.1), c, { p: [Math.cos(i / 5 * TAU) * 1.02, Math.sin(i * 2) * .18, Math.sin(i / 5 * TAU) * 1.02], s: [.7, 1.6, .7], g: 2.2 })), spin);
-   }
-   const ring = new T.Mesh(new T.RingGeometry(.86, .96, 40), new T.MeshBasicMaterial({ color: c, transparent: true, opacity: .8, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = .06;
-   const tip = new T.Mesh(new T.CircleGeometry(.17, 3), ring.material); tip.rotation.set(-Math.PI / 2, 0, -Math.PI / 2); tip.position.set(0, .06, 1.14); g.add(ring, tip);
-   const arm = slot === 1 ? arms[1] : weapon, armRest = arms.map(a => [a.rotation.x, a.rotation.z]);
-   let walk = 0, swing = 0;
-   return {
-      group: g, ring, swing() { swing = 1; },
-      tick(h, t, dt) {
-         const sp = Math.min(1, Math.hypot(h.vx || 0, h.vy || 0) / 6); walk += dt * (5 + sp * 9) * (sp > .1 ? 1 : 0); swing = Math.max(0, swing - dt * (slot === 0 ? 3.2 : 6));
-         legs.forEach((l, i) => l.rotation.x = Math.sin(walk + i * Math.PI) * .7 * sp);
-         const fall = h.down ? 1 : 0; body.rotation.x = lerp(body.rotation.x, fall * -1.45 + sp * .13, Math.min(1, dt * 10)); body.position.y = lerp(body.position.y, h.down ? .25 : Math.abs(Math.sin(walk)) * .08 + Math.sin(t * 2.4 + slot) * .03, .5);
-         const e = 1 - swing;
-         arms.forEach((a, i) => { if (slot === 1 && i === 0) return; a.rotation.x = armRest[i][0] + Math.sin(walk + i * Math.PI) * .35 * sp; });
-         if (slot === 0) { weapon.rotation.y = swing ? lerp(1.5, -1.5, Math.min(1, e * 2.2)) * (e < .45 ? 1 : 1 - (e - .45) / .55) : .3; arms[1].rotation.x = -.5 - swing * .6; }
-         else if (slot === 1) { arms[1].rotation.x = armRest[1][0] - swing * .9; weapon.rotation.x = -swing * .15; }
-         else { weapon.rotation.x = (slot === 2 ? -.1 : 0) - swing * .7; weapon.position.z = .1 + swing * .35; arms[1].rotation.x = armRest[1][0] - swing * .5; }
-         if (cape) cape.rotation.x = .04 + sp * .38 + Math.sin(t * 3 + slot) * .04 + Math.sin(walk * 2) * .06 * sp;
-         spin.rotation.y = -t * 2.2; spin.visible = !h.down;
-      },
-   };
-}
-function foeGeos() {
-   const G = FOE_GLOW;
-   return [
-      // Ghost: a hooded wraith with a pale glow and empty eyes
-      mergeGeometries([part(lathe([[.5, .08], [.42, .45], [.28, 1.05], [.38, 1.4], [.3, 1.72], [.1, 1.95], [0, 1.96]], 10), 0xc8d8e8, { g: .35 }), part(ball(.24), 0x101820, { p: [0, 1.52, .16] }), part(ball(.07), G[0], { p: [-.09, 1.54, .34], g: 5 }), part(ball(.07), G[0], { p: [.09, 1.54, .34], g: 5 }), part(cone(.42, .7, 8), 0xa8c0d4, { p: [0, 1.95, -.06], r: [-.25, 0, 0], g: .2 }), part(plate([[-.28, 0], [.28, 0], [.18, -.7], [-.18, -.7]]), 0xb0c8dc, { p: [0, .55, -.22], r: [.2, 0, 0], g: .25 })]),
-      // Grunt: a squat goblin with a club
-      mergeGeometries([part(lathe([[0, .28], [.38, .32], [.42, .7], [.34, 1.05], [.16, 1.22], [0, 1.24]], 8), 0x6a7a38), part(ball(.28), 0x7a8a40, { p: [0, 1.38, .04] }), part(cone(.1, .32, 4), 0x7a8a40, { p: [-.26, 1.42, 0], r: [0, 0, 1.1] }), part(cone(.1, .32, 4), 0x7a8a40, { p: [.26, 1.42, 0], r: [0, 0, -1.1] }), part(box(.16, .06, .06), G[1], { p: [-.1, 1.4, .24], g: 3 }), part(box(.16, .06, .06), G[1], { p: [.1, 1.4, .24], g: 3 }), part(cyl(.07, .09, .7), 0x5a3a22, { p: [.42, .85, .28], r: [-.7, 0, .3] }), part(ball(.16), 0x4a4a40, { p: [.55, 1.15, .55] }), part(box(.18, .22, .26), 0x3a3a28, { p: [-.16, .12, .04] }), part(box(.18, .22, .26), 0x3a3a28, { p: [.16, .12, .04] })]),
-      // Demon: horned fiend that hurls fire
-      mergeGeometries([part(lathe([[.5, .06], [.42, .5], [.32, 1.15], [.4, 1.48], [.28, 1.78], [.1, 2.02], [0, 2.04]], 9), 0x6a2018), part(ball(.26), 0x3a100c, { p: [0, 1.62, .16] }), part(ball(.08), G[2], { p: [-.1, 1.64, .38], g: 6 }), part(ball(.08), G[2], { p: [.1, 1.64, .38], g: 6 }), part(cone(.1, .55, 5), 0x2a100c, { p: [-.22, 2.05, -.04], r: [0, 0, .45] }), part(cone(.1, .55, 5), 0x2a100c, { p: [.22, 2.05, -.04], r: [0, 0, -.45] }), part(cyl(.07, .09, .7), 0x4a1810, { p: [.5, 1.15, .22], r: [-.9, 0, .2] }), part(ball(.16), G[2], { p: [.62, 1.42, .55], g: 3.5 }), part(box(.2, .28, .3), 0x2a100c, { p: [-.18, .14, .04] }), part(box(.2, .28, .3), 0x2a100c, { p: [.18, .14, .04] })]),
-      // Golem: a walking stone brute with a lit rune
-      mergeGeometries([part(box(1.35, 1.7, .7), 0x6a7068, { p: [0, 1.15, 0] }), part(box(.7, .55, .55), 0x5a6058, { p: [0, 2.2, .04] }), part(box(.18, .08, .08), G[3], { p: [-.16, 2.22, .3], g: 4 }), part(box(.18, .08, .08), G[3], { p: [.16, 2.22, .3], g: 4 }), part(torus(.28, .05, TAU, 6), G[3], { p: [0, 1.35, .38], g: 2.4 }), part(box(.38, .7, .42), 0x4a5048, { p: [-.85, 1.15, .08] }), part(box(.38, .7, .42), 0x4a5048, { p: [.85, 1.15, .08] }), part(box(.42, .55, .5), 0x4a5048, { p: [-.32, .28, 0] }), part(box(.42, .55, .5), 0x4a5048, { p: [.32, .28, 0] })]),
-   ];
-}
-function deathBoss(mat) {
-   // Death: a hooded reaper with a scythe. Classic Gauntlet, still fully 3D.
-   const g = new T.Group(), c = FOE_GLOW[4], add = (geos, to) => { const m = new T.Mesh(mergeGeometries(geos), mat); m.castShadow = true; to.add(m); return m; }, body = new T.Group(); g.add(body);
-   add([part(lathe([[.85, .05], [.72, .55], [.48, 1.4], [.62, 1.9], [.5, 2.35], [.18, 2.7], [0, 2.72]], 12), 0x1a1014), part(lathe([[.7, .2], [.55, .7], [.4, 1.3]], 10), 0x2a181c, { p: [0, .1, 0] }), part(ball(.38), BONE, { p: [0, 2.15, .18] }), part(ball(.1), c, { p: [-.14, 2.18, .48], g: 7 }), part(ball(.1), c, { p: [.14, 2.18, .48], g: 7 }), part(box(.28, .08, .08), 0x2a1014, { p: [0, 2.02, .48] }), part(cone(.7, 1.15, 8), 0x140c10, { p: [0, 2.85, -.08], r: [-.2, 0, 0] }), part(cyl(.08, .1, .9), 0x2a181c, { p: [-.7, 1.55, .2], r: [-.8, 0, -.3] }), part(cyl(.08, .1, .9), 0x2a181c, { p: [.7, 1.55, .2], r: [-.8, 0, .3] })], body);
-   const scythe = new T.Group(); scythe.position.set(.85, 1.7, .35); body.add(scythe);
-   add([part(cyl(.05, .06, 3.1), 0x4a3020, { p: [0, 0, .2], r: [Math.PI / 2, 0, 0] }), part(torus(.85, .07, 2.4, 14), 0xc8d0d8, { p: [0, .15, 1.7], r: [0, Math.PI / 2, .4], g: .25 }), part(box(.08, .18, .7), c, { p: [0, .05, 1.55], g: 2.2 })], scythe);
-   const cloak = [-1, 1].map(s => {
-      const a = new T.Group(); a.position.set(s * .2, 1.6, -.15); body.add(a);
-      add([part(plate([[0, 0], [s * 1.6, .4], [s * 2.1, -.8], [s * 1.2, -1.6], [s * .2, -1.1]]), 0x1a1014, { r: [Math.PI / 2, 0, 0], g: .08 })], a);
-      return { a, s };
-   });
-   g.scale.setScalar(1.2);
-   return { group: g, tick(f, t) { const dive = f.mode === 2, fl = Math.sin(t * (f.mode === 1 ? 11 : 4)); cloak.forEach(w => { w.a.rotation.z = w.s * (dive ? -.15 : fl * .28 + .08); w.a.rotation.y = w.s * (dive ? .4 : fl * .12); }); scythe.rotation.x = f.mode === 3 || f.mode === 1 ? -.55 : -.15 + Math.sin(t * 2) * .08; g.position.y = (dive ? 1.2 : 2.2) + fl * .12; body.rotation.x = dive ? .18 : 0; } };
-}
-
 // ---------- particles ----------
 class Sparks {
    constructor(n) {
@@ -412,17 +89,32 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
    const flashes = Array.from({ length: touch || low ? 2 : 6 }, () => { const l = new T.PointLight(0xffffff, 0, 16, 1.6); l.life = 0; scene.add(l); return l; });
 
    const texF = stone(low ? 128 : 512, 5, 11), texW = stone(low ? 64 : 256, 2, 29);
-   const matF = new T.MeshStandardMaterial({ ...texF, vertexColors: true, metalness: .1, emissiveIntensity: .8, normalScale: new T.Vector2(1.1, 1.1) }), matW = new T.MeshStandardMaterial({ map: texW.map, normalMap: texW.normalMap, roughnessMap: texW.roughnessMap, metalness: .12, normalScale: new T.Vector2(1.3, 1.3) }), matShade = new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), matTop = new T.MeshStandardMaterial({ map: texF.map, normalMap: texF.normalMap, roughnessMap: texF.roughnessMap, metalness: .1 }), matTrim = new T.MeshBasicMaterial(), matBody = glowMat(), matFoe = glowMat(), matHero = glowMat({ metalness: .42, roughness: .42 });
+   const matF = new T.MeshStandardMaterial({ ...texF, vertexColors: true, metalness: .1, emissiveIntensity: .8, normalScale: new T.Vector2(1.1, 1.1) }), matW = new T.MeshStandardMaterial({ map: texW.map, normalMap: texW.normalMap, roughnessMap: texW.roughnessMap, metalness: .12, normalScale: new T.Vector2(1.3, 1.3) }), matShade = new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), matTop = new T.MeshStandardMaterial({ map: texF.map, normalMap: texF.normalMap, roughnessMap: texF.roughnessMap, metalness: .1 }), matTrim = new T.MeshBasicMaterial(), matBody = glowMat(), matFoe = glowMat(), matChar = charMat(hallLight(gl), .9);
    const level = new T.Group(); scene.add(level);
-   const heroes = HEROES.map((_, i) => { const m = heroModel(i, matHero); m.group.visible = false; m.group.scale.setScalar(1.12); scene.add(m.group); return m; });
-   const boss = deathBoss(matBody); boss.group.visible = false; scene.add(boss.group);
+   const heroes = HEROES.map((_, i) => { const m = heroModel(i, matChar); m.group.visible = false; m.group.scale.setScalar(1.36); scene.add(m.group); return m; });
+   const boss = deathBoss(matChar); boss.group.visible = false; scene.add(boss.group);
 
    const inst = (geo, mat, n, shadow = true) => { const m = new T.InstancedMesh(geo, mat, n); m.count = 0; m.frustumCulled = false; m.castShadow = shadow; m.setColorAt(0, WHITE); scene.add(m); return m; };
-   const foeMesh = foeGeos().map(g => inst(g, matFoe, 170));
+   if (touch || low) setDetail(.6);
+   const foeMesh = foeGeos().map(g => { const m = inst(g, matChar, 170); m.step = new T.InstancedBufferAttribute(new Float32Array(170), 1); g.setAttribute('aStep', m.step); return m; }); // aStep: where each monster is in its stride
    const wingGeo = s => mergeGeometries([part(plate([[0, .25], [.75, .5], [.95, .2], [.6, -.05], [.7, -.45], [.35, -.5], [0, -.15]], .03), 0xb8ab98, { r: [Math.PI / 2, 0, 0], s: [s, 1, 1] }), part(new T.CircleGeometry(.12, 10), FOE_GLOW[1], { p: [s * .62, .04, .22], r: [-Math.PI / 2, 0, 0], g: 2.5 })]);
    const wingMesh = [-1, 1].map(s => inst(wingGeo(s), matFoe, 170)); matFoe.side = T.DoubleSide;
    const glowBasic = (o = {}) => new T.MeshBasicMaterial({ color: 0xffffff, ...o });
-   const shotMesh = { 1: inst(mergeGeometries([part(cyl(.035, .035, .85, 6), 0xffffff, { r: [Math.PI / 2, 0, 0] }), part(cone(.08, .22, 5), 0xffffff, { p: [0, 0, .5], r: [Math.PI / 2, 0, 0] }), part(box(.18, .02, .12), 0xffffff, { p: [0, 0, -.38] })]), glowBasic(), 160, false), 2: inst(mergeGeometries([part(cyl(.42, .42, .08, 16), 0xffffff, { r: [Math.PI / 2, 0, 0] }), part(torus(.42, .05, TAU, 16), 0xffffff, { r: [Math.PI / 2, 0, 0] })]), glowBasic({ transparent: true, opacity: .9 }), 40, false), 3: inst(ball(.22, 1), glowBasic(), 160, false), 4: inst(ball(1), glowBasic(), 220, false) };
+   // Fireball: a churning ball with its flames streaming out behind. Red carries each one's own phase.
+   const matFlame = new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, uniforms: { t: { value: 0 } },
+      vertexShader: `uniform float t; varying vec3 vP; varying vec3 vN; varying vec3 vE; varying float vS;
+         void main(){ vec3 p=position; vS=instanceColor.x*40.; float b=smoothstep(.12,-.42,p.z); vP=p/.42; float q=t*13.+vS;
+         p.xy*=1.-b*.55; p.z-=b*(.75+.3*sin(q*1.3)); p.x+=b*sin(p.z*7.+q)*.13; p.y+=b*cos(p.z*6.+q*1.2)*.1;
+         p+=normal*(sin(vP.x*6.+q)*sin(vP.y*7.-q*.8)*sin(vP.z*5.+q*1.4))*.09;
+         vec4 m=modelViewMatrix*instanceMatrix*vec4(p,1.); vE=-m.xyz; vN=mat3(modelViewMatrix)*mat3(instanceMatrix)*normal; gl_Position=projectionMatrix*m; }`,
+      fragmentShader: `uniform float t; varying vec3 vP; varying vec3 vN; varying vec3 vE; varying float vS;
+         void main(){ float q=t*9.+vS, f=abs(dot(normalize(vN),normalize(vE)));
+         float n=.5+.25*sin(vP.x*7.+vP.z*4.+q)+.25*sin(vP.y*8.-vP.x*5.+vP.z*6.+q*1.7), tail=smoothstep(.25,-1.,vP.z), h=clamp(f*1.15+n*.35-tail*.75,0.,1.);
+         vec3 c=mix(vec3(.5,.03,.0),vec3(1.05,.17,.01),smoothstep(.05,.45,h)); c=mix(c,vec3(1.35,.5,.06),smoothstep(.5,.85,h)); c=mix(c,vec3(1.6,.95,.3),smoothstep(.88,1.,h));
+         float a=smoothstep(.02,.3,h)*(1.-tail*.45); if(a<.02) discard; gl_FragColor=vec4(c,a); }` });
+   // Lightning: a few forked bolts leaping off the ball, thrown to a new angle every frame
+   const arcGeo = mergeGeometries([0, 1, 2].flatMap(i => { let a = new T.Vector3(), dir = new T.Vector3(Math.cos(i * 2.1), Math.sin(i * 3.7) * .7, Math.sin(i * 2.1)).normalize(); return [1, 2, 3, 4].map(j => { const b = dir.clone().multiplyScalar(j * .2).add(V.set(Math.sin(j * 9 + i * 5), Math.sin(j * 7 + i), Math.cos(j * 11 + i * 3)).multiplyScalar(j < 4 ? .1 : .03)), g = cyl(.007 + (4 - j) * .005, .012 + (4 - j) * .005, a.distanceTo(b), 4); g.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), b.clone().sub(a).normalize())); g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); a = b; return part(g, 0xffffff); }); }));
+   const shotMesh = { 1: inst(arrowGeo(), matChar, 160), 2: inst(discGeo(), matChar, 40), blur: inst(mergeGeometries([0, 1, 2].map(i => part(new T.RingGeometry(.9, .98, 20, 1, i * TAU / 3, 1.2), 0xffffff, { r: [-Math.PI / 2, 0, 0] }))), glowBasic({ transparent: true, opacity: .45, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide }), 40, false), 3: inst(ball(.42, low ? 2 : 3), matFlame, 160, false), 6: inst(ball(.2, 2), glowBasic(), 160, false), arc: inst(arcGeo, glowBasic(), 480, false), 4: inst(ball(1), glowBasic(), 220, false) };
    // Generators: a stone maw that spits monsters. Base, body and orbiting skulls react to damage.
    const CR = rngFrom(77), facet = g => { if (g.index) g = g.toNonIndexed(); g.computeVertexNormals(); return g; };
    const cluster = [
@@ -510,8 +202,9 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
       for (let i = 0; i < 5; i++) { const r = new T.Mesh(new T.CylinderGeometry(2.9 - i * .52, 2.9 - i * .52, .16, 40), matW.clone()); r.material.color.set(W.wall).multiplyScalar(.8 - i * .1); r.position.y = .02 + i * .035; r.receiveShadow = true; const e = new T.Mesh(torus(2.9 - i * .52, .035, TAU, 48), matTrim); e.rotation.x = Math.PI / 2; e.position.y = .08; r.add(e); exitG.add(r); exitG.rings.push(r); }
       exitG.beam = new T.Mesh(new T.CylinderGeometry(2.1, 2.7, 14, 40, 1, true), new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, uniforms: { c: { value: new T.Color(W.glow) }, t: { value: 0 }, k: { value: 0 } }, vertexShader: 'varying vec2 u; void main(){u=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u; uniform vec3 c; uniform float t,k; void main(){ float s=.55+.45*sin(u.x*62.8+t*2.)*sin(u.x*25.1-t); gl_FragColor=vec4(c*pow(clamp(1.-u.y,0.,1.),2.4)*s*k*.75,1.); }' })); exitG.beam.position.y = 7; exitG.add(exitG.beam); level.add(exitG);
    }
-   const put = (m, x, y, z, ry, s, col, rx = 0, rz = 0, sy = s) => { if (m.count >= m.instanceMatrix.count) return; m.setMatrixAt(m.count, M.compose(V.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz, 'YXZ')), SC.set(s, sy, s))); m.setColorAt(m.count, col); m.count++; };
+   const put = (m, x, y, z, ry, s, col, rx = 0, rz = 0, sy = s, step = 0) => { if (m.count >= m.instanceMatrix.count) return; if (m.step) { m.step.setX(m.count, step); m.step.needsUpdate = true; } m.setMatrixAt(m.count, M.compose(V.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz, 'YXZ')), SC.set(s, sy, s))); m.setColorAt(m.count, col); m.count++; };
 
+   const flinch = new WeakMap(), fallen = []; // struck monsters, and dead ones still toppling
    const api = {
       canvas, cam, get shake() { return shake; },
       // World position under a screen point, for mouse aim
@@ -520,13 +213,15 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
       snap() { snap = true; },
       // Turn one-off game events into effects
       event(e, S, me) {
-         const [k, x, y, a, b] = e, near = Math.hypot(x - cur.x, y - cur.z) < 26;
+         const [k, x, y, a, b, dir = 0, force = 0] = e, near = Math.hypot(x - cur.x, y - cur.z) < 26;
          if (k === 'n') return; if (!near && !'boz'.includes(k)) return;
          const hc = HEROES[a]?.color;
-         if (k === 'h') sparks.burst(x, 1, y, low ? 1 : 3, 5, .22, .3, HEROES[b]?.color || 0xffc070);
+         if (k === 'h' && e.length > 5) { let hit = null, bd = 1.5; for (const f of S.foes) { const d = Math.hypot(f.x - x, f.y - y); if (d < bd) { bd = d; hit = f; } } if (hit) flinch.set(hit, { dir, force, t: 0 }); if (b === 0 && me === 0) shake = Math.max(shake, Math.min(.3, a / 150)); }
+         if (k === 'k' && a < 4 && fallen.length < (low ? 12 : 40)) { const v = Math.min(34, dir * 1.1), q = b || 0; fallen.push({ hop: .15 + v * .045, type: a, x, y, dir: q, vx: Math.cos(q) * v, vy: Math.sin(q) * v, t: 0 }); }
+         if (k === 'h') { sparks.burst(x, 1.2, y, low ? 1 : 2 + Math.min(10, a / 5), 5, .2, .3, HEROES[b]?.color || 0xffc070); if (!low) sparks.burst(x, 1.3, y, 5, 9, .11, .26, 0xffe2b0, 1, 14); }
          else if (k === 'k') { const c = FOE_GLOW[a]; if (a === 4) { sparks.burst(x, 2.5, y, 260, 17, .7, 1.8, c); sparks.burst(x, 2.5, y, 160, 9, .5, 2.4, 0xffe0a0); for (let i = 0; i < 4; i++) wave(x, y, 9 + i * 6, c, .8 + i * .3); flash(x, y, c, 900, 1.4); shake = 1.4; } else { sparks.burst(x, .9, y, low ? 4 : a === 3 ? 26 : 11, 6.5, .34, .65, c); sparks.burst(x, .6, y, 4, 4, .5, .4, W.glow, .6, 2); if (a === 3) { wave(x, y, 3.4, c); shake = Math.max(shake, .25); } } }
          else if (k === 'c') { sparks.burst(x, .8, y, 70, 11, .55, 1, W.glow); wave(x, y, 6.5, W.glow, .6); wave(x, y, 3.5, 0xffffff, .35); flash(x, y, W.glow, 300, .55); shake = Math.max(shake, .5); }
-         else if (k === 'f') { heroes[a].swing(); if (a === 0) { const m = nextOf(arcs, ai); m.position.set(x, .9, y); m.rotation.y = -b; m.life = .24; m.visible = true; } else sparks.burst(x + Math.cos(b), 1.1, y + Math.sin(b), 2, 3, .28, .18, hc, .5, 0); }
+         else if (k === 'f') { const side = heroes[a].swing(e[5]); if (a === 0) { const m = nextOf(arcs, ai); m.position.set(x, 1.1, y); m.rotation.y = -b; m.rotation.x = .2 - Math.PI / 2; m.scale.y = side; m.life = .18; m.wait = .1; } else sparks.burst(x + Math.cos(b), 1.1, y + Math.sin(b), 2, 3, a === 1 ? .12 : .28, .18, a === 3 ? 0xff7a28 : hc, .5, 0); }
          else if (k === 's') { flash(x, y, hc, 700, .9); shake = Math.max(shake, .8); [0, 1, 2].forEach(i => wave(x, y, [11, 6, 9, 14][a] - i * 2.4, i ? hc : 0xffffff, .55 + i * .2)); sparks.burst(x, 1, y, 120, 15, .55, 1, hc); }
          else if (k === 'u') { sparks.burst(x, 1.1, y, 8, 5, .3, .35, 0xff3050); if (a === me) { hurt = .8; shake = Math.max(shake, .3); } }
          else if (k === 'd') { wave(x, y, 5, 0xff3050, .8); sparks.burst(x, 1, y, 50, 7, .5, 1.1, hc); }
@@ -536,6 +231,7 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
          else if (k === 'b') { wave(x, y, 8.5, 0xffb04a, .8); wave(x, y, 5, 0xffffff, .5); flash(x, y, 0xffa040, 700, 1); sparks.burst(x, 1.6, y, 140, 11, .6, 1.4, 0xffa040, 1.5); shake = Math.max(shake, .6); }
          else if (k === 'o') { wave(x, y, 12, W.glow, 1.2); flash(x, y, W.glow, 600, 1.2); shake = Math.max(shake, .5); }
          else if (k === 'l') { sparks.burst(x, .8, y, 18, 4, .35, .6, LOOT_GLOW[a], 1.6, 3); wave(x, y, 1.8, LOOT_GLOW[a], .35); }
+         else if (k === 'x') { const z = a === 6, n = low ? 5 : 12; sparks.burst(x, 1.1, y, n, z ? 10 : 5, z ? .14 : .36, z ? .25 : .45, z ? 0x9ad0ff : 0xff6a1c, 1, z ? 5 : -1); sparks.burst(x, 1.1, y, n >> 1, 4, .22, .25, z ? 0xffffff : 0xffc860); flash(x, y, z ? 0x7ab8ff : 0xff7a28, z ? 150 : 90, .2); }
          else if (k === 'p') sparks.burst(x, 1, y, 4, 4, .22, .25, hc || FOE_GLOW[2]);
          else if (k === 'a') sparks.burst(x, .2, y, 5, 3, .35, .5, W.glow, 1.4, 2);
          else if (k === 'w') sparks.burst(x, 1.6, y, 5, 3, .3, .25, FOE_GLOW[2], .5, 0);
@@ -550,7 +246,7 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
          const mine = S.heroes[me], live = S.heroes.filter(Boolean), tgt = mine || live[0], portrait = innerHeight > innerWidth;
          if (orbit && live.length) { look.set(0, 0, 0); for (const h of live) look.add(V.set(h.x / live.length, 0, h.y / live.length)); } else if (tgt) { look.set(tgt.x, 0, tgt.y); if (aim) look.add(V.set(Math.max(-3.5, Math.min(3.5, (aim.x - tgt.x) * .13)), 0, Math.max(-3, Math.min(3, (aim.y - tgt.y) * .13)))); if (mine?.down && !portrait) { const o = live.find(h => !h.down); if (o) look.lerp(V.set(o.x, 0, o.y), .5); } }
          if (snap) { cur.copy(look); snap = false; } else cur.lerp(look, 1 - Math.exp(-dt * (orbit ? 1.5 : 7)));
-         const diving = S.phase === 'down' ? Math.min(1, S.phaseT / 1.5) : 0, D = (orbit ? 27 : portrait ? 44 : 35) * (1 - diving * diving * .7), an = orbit ? Math.sin(t * .07) * .7 : 0, tilt = orbit ? .82 : 1.08;
+         const diving = S.phase === 'down' ? Math.min(1, S.phaseT / 1.5) : 0, D = (orbit ? 27 : Math.max(27, Math.min(44, 30 * innerHeight / innerWidth))) * /* further back in tall windows, so shooters at the sides stay in view */ (1 - diving * diving * .7), an = orbit ? Math.sin(t * .07) * .7 : 0, tilt = orbit ? .82 : 1.08;
          shake = Math.max(0, shake - dt * 2.2); hurt = Math.max(0, hurt - dt * 1.8); const q = shake * shake * .9;
          cam.position.set(cur.x + Math.sin(an) * Math.cos(tilt) * D + Math.sin(t * 61) * q, Math.sin(tilt) * D + Math.sin(t * 53) * q, cur.z + Math.cos(an) * Math.cos(tilt) * D + Math.cos(t * 47) * q);
          cam.lookAt(cur.x, .5, cur.z + (orbit ? 0 : .4)); cam.updateMatrixWorld();
@@ -568,14 +264,24 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
             if (h.charge >= 100 && !h.down && Math.random() < dt * 14) { const a = t * 6 + Math.random(); COL.set(HEROES[i].color); sparks.add(h.x + Math.cos(a) * 1.05, .15, h.y + Math.sin(a) * 1.05, 0, 1, 0, .34, .6, COL, 0); } });
          // foes
          for (const m of [...foeMesh, ...wingMesh, crackMesh, wreckMesh, orbitMesh, ...lootMesh, ...Object.values(shotMesh)]) m.count = 0;
-         boss.group.visible = false; const frozen = S.freeze > 0;
+         matFlame.uniforms.t.value = t; boss.group.visible = false; const frozen = S.freeze > 0;
          for (const f of S.foes) { if (f.hp <= 0) continue;
-            const v = f.hit > 0 ? 2.1 : frozen ? .45 : 1; COL.setRGB(v, v, v * (frozen ? .7 : 1)); const ry = Math.PI / 2 - f.a, w = frozen || f.stun > 0 ? 0 : t;
+            // Struck: a light flash, then a damped spring tips it the way the blow went, twists it, and rocks it back upright
+            const fl = flinch.get(f); let lean = 0, tip = 0, twist = 0;
+            if (fl && (fl.t += dt) < .8) { const rel = fl.dir - f.a, u = fl.t, e = .8 * Math.min(1.1, .12 + fl.force / 22) * Math.exp(-6 * u) * (u < .04 ? u / .04 : Math.cos((u - .04) * 10)); lean = e * Math.cos(rel); tip = e * Math.sin(rel); twist = e * Math.sin(rel) * .7; if (fl.force < 2) { const z = Math.exp(-5 * u) * .3; lean = (Math.random() - .5) * z; tip = (Math.random() - .5) * z; } }
+            const v = f.hit > 0 ? 1.7 : frozen ? .45 : 1; COL.setRGB(v, v, v * (frozen ? .7 : 1)); const ry = Math.PI / 2 - f.a + twist, w = frozen || f.stun > 0 ? 0 : t;
             if (f.type === 4) { boss.group.visible = true; boss.group.position.set(f.x, 0, f.y); boss.group.rotation.y = ry; boss.tick(f, frozen ? t * .3 : t); if (Math.random() < dt * 40) sparks.burst(f.x, 2.4, f.y, 1, 2, .4, .8, FOE_GLOW[4], .5, 1); }
-            else if (f.type === 0) { const b = w * 9 + f.id; put(foeMesh[0], f.x, Math.abs(Math.sin(b)) * .16, f.y, ry, 1.05, COL, 0, Math.sin(b) * .17); }
-            else if (f.type === 1) { const b = w * 11 + f.id; put(foeMesh[1], f.x, Math.abs(Math.sin(b)) * .18, f.y, ry, 1.05, COL, 0, Math.sin(b) * .12); }
-            else if (f.type === 2) put(foeMesh[2], f.x, .12 + Math.sin(w * 2 + f.id) * .1, f.y, ry, 1.05, COL, .1);
-            else { const b = w * 5 + f.id, up = f.mode === 1; if (up && Math.random() < dt * 25) sparks.burst(f.x, .2, f.y, 2, 3, .3, .4, FOE_GLOW[3]); put(foeMesh[3], f.x, 0, f.y, ry, 1, COL, up ? -.28 : f.mode === 2 ? .35 : 0, Math.sin(b) * .09); } }
+            else if (f.type === 0) { const b = w * 9 + f.id; put(foeMesh[0], f.x, .14 + Math.sin(b * .3) * .1, f.y, ry, 1.3, COL, .12 + lean, Math.sin(b * .22) * .06 + tip); }
+            else if (f.type === 1) { const b = w * 11 + f.id; put(foeMesh[1], f.x, Math.abs(Math.sin(b)) * .08, f.y, ry, 1.45, COL, .08 + lean, Math.sin(b) * .04 + tip, 1.45, b); }
+            else if (f.type === 2) put(foeMesh[2], f.x, 0, f.y, ry, 1.36, COL, .06 + lean * .8, tip, 1.36, w * 5 + f.id);
+            else { const b = w * 5 + f.id, up = f.mode === 1; if (up && Math.random() < dt * 25) sparks.burst(f.x, .2, f.y, 2, 3, .3, .4, FOE_GLOW[3]); put(foeMesh[3], f.x, 0, f.y, ry, 1, COL, (up ? -.28 : f.mode === 2 ? .35 : 0) + lean * .25, Math.sin(b) * .035 + tip * .3, 1, b); } }
+         // The dead go over backwards along the killing blow, slide, and sink away
+         for (let i = fallen.length; i--;) {
+            const d = fallen[i]; if ((d.t += dt) > .8) { fallen.splice(i, 1); continue; }
+            const nx = d.x + d.vx * dt, ny = d.y + d.vy * dt, k = Math.exp(-dt * 5), over = Math.min(1, d.t / .34) ** 1.5, gone = Math.max(0, (d.t - .5) / .3), z = [1.3, 1.45, 1.36, 1][d.type] * (1 - gone * .5);
+            if (solid(S.map, nx, ny)) d.vx = d.vy = 0; else { d.x = nx; d.y = ny; } d.vx *= k; d.vy *= k;
+            put(foeMesh[d.type], d.x, .12 + Math.sin(Math.min(1, d.t / .34) * Math.PI) * d.hop - gone * .9, d.y, -Math.PI / 2 - d.dir, z, COL.setScalar(1 - gone * .8), -1.45 * over);
+         }
          for (const c of S.cracks) {
             // A smashed generator leaves its dead rubble behind
             if (c.hp <= 0) { put(wreckMesh, c.x, -.02, c.y, c.id * 2.4, .95, COL.setRGB(.012, .013, .015)); continue; }
@@ -587,9 +293,23 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
          }
          for (const l of S.loot) put(lootMesh[l.k], l.x, .15 + Math.sin(t * 2.5 + l.id) * .12, l.y, t * 1.5 + l.id, 1.15, WHITE);
          for (const s of S.shots) { const a = Math.atan2(s.vy, s.vx);
-            if (s.k === 1) { COL.set(HEROES[1].color).multiplyScalar(1.6); put(shotMesh[1], s.x, 1.1, s.y, Math.PI / 2 - a, 1, COL); }
-            else if (s.k === 2) { COL.set(HEROES[2].color).multiplyScalar(1.5); put(shotMesh[2], s.x, 1.1, s.y, Math.PI / 2 - a, s.r, COL, t * 8); put(shotMesh[2], s.x - Math.cos(a) * .4, 1.1, s.y - Math.sin(a) * .4, Math.PI / 2 - a, s.r * .7, COL, t * 8); }
-            else if (s.k === 3) { COL.set(HEROES[3].color).multiplyScalar(1.5); put(shotMesh[3], s.x, 1.1, s.y, t * 6 + s.id, 1.05, COL); }
+            if (s.k === 1) { put(shotMesh[1], s.x, 1.1, s.y, Math.PI / 2 - a, 1, WHITE); continue; }
+            else if (s.k === 2) { // spins flat, with streaks behind the blade tips and sparks thrown off the edge
+               const spin = t * 26 + s.id; put(shotMesh[2], s.x, 1.1, s.y, spin, Math.min(s.r, 1.3), WHITE); COL.set(HEROES[2].color); put(shotMesh.blur, s.x, 1.1, s.y, t * 17 + s.id, s.r, COL);
+               if (Math.random() < dt * 45) { const q = Math.random() * TAU, x = Math.cos(q), z = Math.sin(q); COL.set(0xd8ecff); sparks.add(s.x + x * s.r, 1.1, s.y + z * s.r, z * 7 + s.vx * .3, 1.5, -x * 7 + s.vy * .3, .12, .22, COL, 9); }
+               continue;
+            }
+            else if (s.k === 3) {
+               COL.setRGB(s.id * .37 % 1, 1, 1); put(shotMesh[3], s.x, 1.1, s.y, Math.PI / 2 - a, 1, COL);
+               if (Math.random() < dt * 60) { COL.set(Math.random() < .35 ? 0xffc050 : 0xff5a14); sparks.add(s.x - Math.cos(a) * .6, 1.1, s.y - Math.sin(a) * .6, s.vx * .15 + Math.random() - .5, 1 + Math.random(), s.vy * .15 + Math.random() - .5, .26, .4, COL, -2); }
+               continue;
+            }
+            else if (s.k === 6) {
+               COL.setRGB(1.5, 1.9, 2.6); put(shotMesh[6], s.x, 1.1, s.y, 0, .9 + Math.random() * .35, COL); COL.setRGB(.55, 1, 2.6);
+               for (let i = 0; i < 2; i++) put(shotMesh.arc, s.x, 1.1, s.y, Math.random() * TAU, .8 + Math.random() * .6, COL, Math.random() * TAU, Math.random() * TAU);
+               if (Math.random() < dt * 50) { COL.set(0x8ac4ff); sparks.add(s.x, 1.1, s.y, (Math.random() - .5) * 9, Math.random() * 4, (Math.random() - .5) * 9, .13, .2, COL, 6); }
+               continue;
+            }
             else { COL.set(s.k === 5 ? FOE_GLOW[4] : FOE_GLOW[2]).multiplyScalar(1.35 + Math.sin(t * 20) * .25); put(shotMesh[4], s.x, 1.1, s.y, 0, s.r * .85, COL); }
             if (Math.random() < dt * 28) { COL.set(s.slot >= 0 ? HEROES[s.slot].color : s.k === 5 ? FOE_GLOW[4] : FOE_GLOW[2]); sparks.add(s.x, 1.1, s.y, 0, .3, 0, .3, .32, COL, 0); } }
          for (const m of [...foeMesh, ...wingMesh, crackMesh, wreckMesh, orbitMesh, ...lootMesh, ...Object.values(shotMesh)]) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
@@ -599,7 +319,7 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
          exitG.beam.material.uniforms.t.value = t; const bk = exitG.beam.material.uniforms.k; bk.value = lerp(bk.value, S.exit.open ? 1 + S.exitT * 2 + diving * 3 : 0, Math.min(1, dt * 2));
          // effects
          for (const m of waves) if (m.life > 0) { m.life -= dt; const k = 1 - Math.max(0, m.life / m.max), e = 1 - (1 - k) ** 3; m.scale.setScalar(.3 + m.r * e); m.material.opacity = (1 - k) * .9; if (m.life <= 0) m.visible = false; }
-         for (const m of arcs) if (m.life > 0) { m.life -= dt; m.material.uniforms.k.value = 1 - Math.max(0, m.life / .24); if (m.life <= 0) m.visible = false; }
+         for (const m of arcs) if (m.life > 0 && (m.wait -= dt) <= 0) { m.life -= dt; m.material.uniforms.k.value = (1 - Math.max(0, m.life / .18)) ** 1.8; m.visible = m.life > 0; } // waits for the axe to come round
          for (const l of flashes) { l.life = Math.max(0, l.life - dt); l.intensity = l.life > 0 ? l.pw * (l.life / l.max) ** 2 : 0; }
          // Idle lights visit the nearest lit braziers
          const fires = S.braziers.filter(b => b.lit && Math.hypot(b.x - cur.x, b.y - cur.z) < 28); let fk = 0; for (const l of flashes) if (l.life <= 0 && fk < fires.length) { const b = fires[fk++]; l.position.set(b.x, 3, b.y); l.color.set(0xff9a3c); l.intensity = 95 + Math.sin(t * 13 + fk) * 12 + Math.sin(t * 7.7) * 10; }
@@ -612,8 +332,8 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
       // Little hero pictures for the menu, drawn with the real models
       portraits(px = 320) {
          const s = new T.Scene(), c = new T.PerspectiveCamera(26, .85, .1, 30), r = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }); r.setSize(px * .85, px); r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 1.25;
-         const k = new T.DirectionalLight(0xfff0dc, 2.6), b = new T.DirectionalLight(0xffc080, 1.8); k.position.set(3, 5, 5); b.position.set(-4, 3, -4); s.add(k, b, new T.HemisphereLight(0xffe8c8, 0x302018, .9)); c.position.set(0, 2.5, 8.2); c.lookAt(0, 1.22, 0);
-         const out = HEROES.map((h, i) => { const m = heroModel(i, glowMat({ metalness: .42, roughness: .42 })); m.group.rotation.y = i === 0 ? -.45 : .4; m.tick({ vx: 0, vy: 0, down: false, dashT: 0 }, .4, .5); m.group.scale.setScalar(i === 3 ? .84 : i === 0 ? .94 : 1.0); s.add(m.group); r.render(s, c); const u = r.domElement.toDataURL(); s.remove(m.group); return u; });
+         const k = new T.DirectionalLight(0xfff0dc, 2.6), b = new T.DirectionalLight(0xffc080, 1.8); k.position.set(3, 5, 5); b.position.set(-4, 3, -4); s.add(k, b, new T.HemisphereLight(0xffe8c8, 0x302018, .9)); c.position.set(0, 2.1, 6.2); c.lookAt(0, 1.2, 0);
+         const mat = charMat(hallLight(r), 1), out = HEROES.map((h, i) => { const m = heroModel(i, mat); m.group.rotation.y = i === 0 ? -.3 : .3; m.tick({ vx: 0, vy: 0, down: false, dashT: 0 }, .4, .5); m.group.scale.setScalar(i === 3 ? .92 : 1); s.add(m.group); r.render(s, c); const u = r.domElement.toDataURL(); s.remove(m.group); return u; });
          r.dispose(); r.forceContextLoss(); return out;
       },
    };
