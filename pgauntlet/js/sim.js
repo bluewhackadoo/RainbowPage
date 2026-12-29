@@ -3,7 +3,7 @@
 
 export const CELL = 2;
 export const HEROES = [
-   { name: 'Warrior', role: 'Tank, axe fighter', blurb: 'Slow and tough. Swings a heavy battle axe.', special: 'Cleave', color: '#ff4a3a', hp: 150, speed: 7.2, rate: .46, dmg: 34 },
+   { name: 'Warrior', role: 'Tank, sword fighter', blurb: 'Slow and tough. Swings a huge greatsword.', special: 'Cleave', color: '#ff4a3a', hp: 150, speed: 7.2, rate: .46, dmg: 34 },
    { name: 'Elf', role: 'Scout, bow hunter', blurb: 'Fastest feet. Looses paired arrows.', special: 'Volley', color: '#3dcc5a', hp: 90, speed: 9.4, rate: .2, dmg: 11 },
    { name: 'Valkyrie', role: 'Guard, shield bearer', blurb: 'Holy discs pass through crowds. Heals.', special: 'Rally', color: '#4aa8ff', hp: 100, speed: 7.8, rate: .5, dmg: 21 },
    { name: 'Wizard', role: 'Caster, staff mage', blurb: 'Fire and lightning that hunt. Can freeze the hall.', special: 'Freeze', color: '#ffd24a', hp: 95, speed: 8.2, rate: .32, dmg: 17 },
@@ -13,13 +13,20 @@ export const FOES = [
    { name: 'Grunt', hp: 10, speed: 6.2, r: .45, dmg: 5, score: 15 },
    { name: 'Demon', hp: 40, speed: 2.7, r: .6, dmg: 8, score: 30 },
    { name: 'Golem', hp: 130, speed: 2.1, r: .95, dmg: 20, score: 60 },
-   { name: 'Death', hp: 1500, speed: 7, r: 2.3, dmg: 24, score: 2000 },
+   { name: 'Death', hp: 2200, speed: 7, r: 2.3, dmg: 24, score: 2000 },
 ];
 export const WINGS = ['The Stone Keep', 'The Torch Halls', 'The Castle Crypt', 'The High Sanctum'];
 export const RELICS = ['Volley', 'Speed', 'Shield'];
 export const LOOT = { OIL: 0, SHARD: 1, ECHO: 2, HASTE: 3, WARD: 4 };
 export const isBossFloor = f => f % 4 === 0;
 export const wingOf = f => Math.floor((f - 1) / 4) % 4;
+// The lord of each wing. Which one it is follows from the floor, so it never has to be sent to other players.
+export const BOSSES = [
+   { name: 'The Gatekeeper', line: 'The keep itself stands up.', falls: 'The Gatekeeper crumbles' },
+   { name: 'The Burning King', line: 'He never left his pyre.', falls: 'The King is ash' },
+   { name: 'Death', line: 'The P is silent. Death is not.', falls: 'Death falls' },
+   { name: 'The Fallen Seraph', line: 'Judgement comes on six wings.', falls: 'The Seraph falls' },
+];
 export const levelOf = xp => 1 + Math.floor(Math.sqrt(xp / 260));
 const MAX_FOES = 160, HERO_R = .6;
 
@@ -155,7 +162,7 @@ export function newGame(seed) {
 }
 export function setFloor(S, floor) {
    S.floor = floor; S.map = makeMap(S.seed, floor);
-   S.foes = []; S.shots = []; S.phase = 'play'; S.phaseT = 0; S.freeze = 0; S.exitT = 0; S.flow = null; S.flowT = 0; S.stVer = (S.stVer || 0) + 1;
+   S.foes = []; S.shots = []; S.zones = []; S.phase = 'play'; S.phaseT = 0; S.freeze = 0; S.exitT = 0; S.flow = null; S.flowT = 0; S.stVer = (S.stVer || 0) + 1;
    const m = S.map, hard = 1 + floor * .13;
    S.cracks = m.cracks.map((c, i) => ({ id: i, x: c.x, y: c.y, type: c.type, hp: 90 * hard, max: 90 * hard, t: 1 + i % 4 * .7 }));
    S.loot = m.loot.map(([k, x, y]) => ({ id: S.nextId++, k, x, y }));
@@ -211,7 +218,7 @@ export function moveHero(S, h, inp, dt) {
 export function spawnFoe(S, type, x, y) {
    if (S.foes.length >= MAX_FOES) return null;
    const d = FOES[type], n = S.heroes.filter(Boolean).length || 1;
-   const hp = d.hp * (1 + (S.floor - 1) * .12) * (type === 4 ? .55 + n * .45 : .85 + n * .15);
+   const hp = d.hp * (1 + (S.floor - 1) * .12) * (type === 4 ? .2 + n * .54 : .85 + n * .15);
    const f = { id: S.nextId++, type, x, y, a: 0, hp, max: hp, cd: 1 + Math.random(), hit: 0, kx: 0, ky: 0, mode: 0, mt: 2, stun: 0, w: Math.random() * 7 };
    S.foes.push(f); return f;
 }
@@ -227,7 +234,7 @@ function shoot(S, o) { if (S.shots.length < 220) S.shots.push({ id: S.nextId++, 
 // (kx, ky) only gives the direction of a blow. How far it throws them is damage over weight, the same for every weapon.
 const WEIGHT = [.8, .9, 1.3, 3.5, Infinity];
 export function hurtFoe(S, f, dmg, slot, kx = 0, ky = 0) {
-   if (f.hp <= 0) return;
+   if (f.hp <= 0 || gone(S, f)) return;
    f.hp -= dmg; f.hit = .12;
    const l = Math.hypot(kx, ky), v = l ? Math.min(40, dmg * .7) / WEIGHT[f.type] : 0;
    if (f.type < 3) { f.stun = Math.max(f.stun, .1 + v / 80); f.cd = Math.max(f.cd, .25); } // a hit breaks its stride and its swing
@@ -241,7 +248,7 @@ export function hurtFoe(S, f, dmg, slot, kx = 0, ky = 0) {
    S.ev.push(['k', f.x, f.y, f.type, from, force]);
    if (f.type === 4) {
       for (const o of S.foes) if (o !== f && o.hp > 0) { o.hp = 0; S.ev.push(['k', o.x, o.y, o.type]); }
-      S.shots = S.shots.filter(s => s.slot >= 0);
+      S.shots = S.shots.filter(s => s.slot >= 0); S.zones = [];
       S.embers++; openExit(S);
       for (let i = 0; i < 4; i++) dropLoot(S, i % 2 ? LOOT.OIL : LOOT.ECHO + i / 2, f.x + Math.cos(i * 1.57) * 2.5, f.y + Math.sin(i * 1.57) * 2.5);
    } else if (Math.random() < .035 + f.type * .02) dropLoot(S, Math.random() < .45 ? LOOT.OIL : LOOT.SHARD, f.x, f.y);
@@ -268,7 +275,7 @@ function blast(S, x, y, r, dmg, slot, push) {
 }
 function openExit(S) { if (!S.exit.open) { S.exit.open = true; S.stVer++; S.ev.push(['o', S.exit.x, S.exit.y]); } }
 
-// The axe lands a moment after the swing starts. The overhead blow drives them back, the backhand sweeps them aside.
+// The sword lands a moment after the swing starts. The overhead blow drives them back, the backhand sweeps them aside.
 function chop(S, h) {
    const dmg = HEROES[0].dmg * power(S), echo = h.relic === 0, out = h.side > 0 ? 10 : 5, across = h.side > 0 ? 6 : -12;
    const reach = echo ? 5.6 : 4.1;
@@ -360,7 +367,7 @@ export function step(S, inputs, dt) {
    } else S.wipeT = 0;
    if ((S.flowT -= dt) <= 0) { S.flowT = .2; buildFlow(S); }
    S.freeze = Math.max(0, S.freeze - dt);
-   stepShots(S, dt); stepFoes(S, up, dt); stepCracks(S, up, dt);
+   stepShots(S, dt); stepFoes(S, up, dt); stepZones(S, up, S.freeze > 0 ? dt * .35 : dt); stepCracks(S, up, dt);
 
    for (const b of S.braziers) if (!b.lit) {
       const k = up.filter(h => Math.hypot(h.x - b.x, h.y - b.y) < 3.4).length;
@@ -408,20 +415,20 @@ function stepShots(S, dt) {
       if (s.k === 2) s.r += dt * 1.5;
       s.x += s.vx * dt; s.y += s.vy * dt;
       if (solid(m, s.x, s.y)) { S.ev.push(s.slot === 3 ? ['x', s.x, s.y, s.k] : ['p', s.x, s.y, s.slot]); continue; }
-      let gone = false;
+      let spent = false;
       if (s.slot >= 0) {
          const strike = (o, r, fn) => {
-            if (gone || o.hp <= 0 || Math.hypot(o.x - s.x, o.y - s.y) > r + s.r) return;
+            if (spent || o.hp <= 0 || Math.hypot(o.x - s.x, o.y - s.y) > r + s.r) return;
             if (s.hits && s.hits.includes(o)) return;
-            fn(); if (s.slot === 3) S.ev.push(['x', s.x, s.y, s.k]); (s.hits || (s.hits = [])).push(o); if (s.pierce-- <= 0) gone = true;
+            fn(); if (s.slot === 3) S.ev.push(['x', s.x, s.y, s.k]); (s.hits || (s.hits = [])).push(o); if (s.pierce-- <= 0) spent = true;
          };
          for (const f of S.foes) strike(f, FOES[f.type].r, () => { // arrows punch, the disc also throws things off its rim, fire shoves hard, lightning locks them up
             const push = { 1: .2, 2: .25, 3: .5 }[s.k] || .06, q = Math.atan2(f.y - s.y, f.x - s.x), rim = s.k === 2 ? 6 : 0; if (s.k === 6 && f.type < 3) f.stun = Math.max(f.stun, .35);
             hurtFoe(S, f, s.dmg, s.slot, s.vx * push + Math.cos(q) * rim, s.vy * push + Math.sin(q) * rim);
          });
          for (const c of S.cracks) strike(c, .9, () => hurtCrack(S, c, s.dmg, s.slot));
-      } else for (const h of S.heroes) if (h && !h.down && !gone && Math.hypot(h.x - s.x, h.y - s.y) < s.r + HERO_R && h.dashT <= 0) { hurtHero(S, h, s.dmg); gone = true; }
-      if (!gone) keep.push(s);
+      } else for (const h of S.heroes) if (h && !h.down && !spent && Math.hypot(h.x - s.x, h.y - s.y) < s.r + HERO_R && h.dashT <= 0) { hurtHero(S, h, s.dmg); spent = true; }
+      if (!spent) keep.push(s);
    }
    // A boss kill inside the loop clears enemy shots, so apply that here too.
    S.shots = S.exit.open && m.boss ? keep.filter(s => s.slot >= 0) : keep;
@@ -475,23 +482,49 @@ function stepFoes(S, up, dt) {
       }
    }
 }
+// Death steps out of the world between two swings, and nothing can touch it there
+const gone = (S, f) => f.type === 4 && f.mode === 1 && wingOf(S.floor) === 2;
+// A marked patch of floor that strikes after t seconds. kind picks the look: 0 stone, 1 fire, 2 the scythe, 3 light.
+function zone(S, x, y, r, t, dmg, kind) { if (!solid(S.map, x, y)) { S.zones.push({ x, y, r, t, dmg }); S.ev.push(['W', x, y, kind, r, t]); } }
+function stepZones(S, up, dt) {
+   const due = []; S.zones = S.zones.filter(z => (z.t -= dt) > 0 || !due.push(z));
+   for (const z of due) for (const h of up) if (Math.hypot(h.x - z.x, h.y - z.y) < z.r + .3) hurtHero(S, h, z.dmg);
+}
+// Every boss roams in mode 0, then takes its two big attacks in turn: one through modes 1 and 2, the other in mode 3
 function stepBoss(S, f, up, dt) {
-   // mode 0 circle and shoot, 1 aim a dive, 2 dive, 3 screech and summon
-   const c = S.map.exit, rage = f.hp < f.max * .45; f.mt -= dt; f.cd -= dt;
+   const c = S.map.exit, kind = wingOf(S.floor), rage = f.hp < f.max * .45, was = f.mt; f.mt -= dt; f.cd -= dt;
    let t = up[0], td = 1e9; for (const h of up) { const q = Math.hypot(h.x - f.x, h.y - f.y); if (q < td) { td = q; t = h; } }
    if (!t) return;
-   const aim = Math.atan2(t.y - f.y, t.x - f.x);
-   if (f.mode === 0) {
-      const a = f.w * .55, x = c.x + Math.cos(a) * 13, y = c.y + Math.sin(a) * 9, q = Math.hypot(x - f.x, y - f.y) || 1, v = Math.min(9, q * 3);
-      f.x += (x - f.x) / q * v * dt; f.y += (y - f.y) / q * v * dt; f.a += clamp(angDiff(aim, f.a), -3 * dt, 3 * dt);
-      if (f.cd <= 0) { f.cd = rage ? .85 : 1.25; const k = rage ? 4 : 3; for (let i = -k; i <= k; i++) shoot(S, { k: 5, x: f.x, y: f.y, vx: Math.cos(aim + i * .2) * 9.5, vy: Math.sin(aim + i * .2) * 9.5, dmg: 11, life: 3.2, r: .42 }); S.ev.push(['w', f.x, f.y]); }
-      if (f.mt <= 0) { f.mode = f.next === 1 ? 3 : 1; f.next = f.next === 1 ? 0 : 1; f.mt = f.mode === 1 ? .85 : 1.2; if (f.mode === 3) { S.ev.push(['y', f.x, f.y]); for (let i = 0; i < 5 + up.length * 2; i++) spawnFoe(S, rage && i % 4 === 0 ? 0 : 1, f.x + Math.cos(i) * 2, f.y + Math.sin(i) * 2); for (let i = 0; i < 20; i++) shoot(S, { k: 5, x: f.x, y: f.y, vx: Math.cos(i / 20 * 6.283) * 8, vy: Math.sin(i / 20 * 6.283) * 8, dmg: 11, life: 3, r: .42 }); } }
-   } else if (f.mode === 1) { f.a += clamp(angDiff(aim, f.a), -6 * dt, 6 * dt); if (f.mt <= 0) { f.mode = 2; f.mt = .85; S.ev.push(['y', f.x, f.y]); } }
-   else if (f.mode === 2) {
-      f.x = clamp(f.x + Math.cos(f.a) * 24 * dt, c.x - 23, c.x + 23); f.y = clamp(f.y + Math.sin(f.a) * 24 * dt, c.y - 19, c.y + 19);
-      if (f.mt <= 0) { f.dives = (f.dives || 0) + 1; if (f.dives < (rage ? 3 : 2)) { f.mode = 1; f.mt = .5; } else { f.dives = 0; f.mode = 0; f.mt = 5; } }
-   } else if (f.mt <= 0) { f.mode = 0; f.mt = 5; }
-   for (const h of up) if (Math.hypot(h.x - f.x, h.y - f.y) < (f.mode === 2 ? 2.8 : 1.9)) hurtHero(S, h, FOES[4].dmg);
+   const aim = Math.atan2(t.y - f.y, t.x - f.x), over = f.mt <= 0, past = v => was > v && f.mt <= v;
+   const say = act => S.ev.push(['y', f.x, f.y, kind * 10 + act]), go = (m, t) => { f.mode = m; f.mt = t; }, turn = (to, v) => { f.a += clamp(angDiff(to, f.a), -v * dt, v * dt); };
+   const move = (x, y, v) => { const q = Math.hypot(x - f.x, y - f.y) || 1, k = Math.min(1, v * dt / q); f.x = clamp(f.x + (x - f.x) * k, c.x - 21, c.x + 21); f.y = clamp(f.y + (y - f.y) * k, c.y - 17, c.y + 17); f.step = (f.step || 0) + Math.min(q, v * dt); };
+   const stride = len => { if (f.step > len) { f.step = 0; say(2); } };
+   const volley = (k, n, gap, v, o, at = aim) => { for (let i = 0; i < n; i++) { const a = at + (i - (n - 1) / 2) * gap; shoot(S, { k, x: f.x, y: f.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 3.2, ...o }); } S.ev.push(['w', f.x, f.y, kind + 1]); };
+   const call = (type, n) => { for (let i = 0; i < n; i++) { const o = spawnFoe(S, type, f.x + Math.cos(i * 2.4) * 3, f.y + Math.sin(i * 2.4) * 3); if (o) { o.awake = true; S.ev.push(['a', o.x, o.y]); } } };
+   const next = first => { f.next = !f.next; if (f.next) go(1, first); else go(3, 2.8); say(0); };
+
+   if (kind === 0) { // The Gatekeeper trudges, hurls boulders, leaps to crush, and splits the floor towards everyone
+      if (f.mode === 0) { turn(aim, 2); if (td > 2.6) { move(t.x, t.y, rage ? 3.9 : 2.9); stride(1.9); } if (f.cd <= 0) { f.cd = rage ? 1.9 : 2.7; volley(7, rage ? 5 : 3, .3, 9, { dmg: 15, r: .65 }); } if (over) next(.65); }
+      else if (f.mode === 1) { turn(aim, 6); if (over) { go(2, .8); f.lx = clamp(t.x, c.x - 21, c.x + 21); f.ly = clamp(t.y, c.y - 17, c.y + 17); zone(S, f.lx, f.ly, 4.3, .8, 26, 0); } }
+      else if (f.mode === 2) { const k = Math.min(1, dt / Math.max(dt, was)); f.x += (f.lx - f.x) * k; f.y += (f.ly - f.y) * k; if (over) { say(1); volley(7, 9, 6.283 / 9, 8, { dmg: 12, r: .5, life: 1.3 }); f.hops = (f.hops || 0) + 1; if (f.hops < (rage ? 3 : 1)) go(1, .45); else { f.hops = 0; go(0, 3.6); } } }
+      else { turn(aim, 3); if (past(2.1) || rage && past(1)) { say(1); for (const h of up) { const a = Math.atan2(h.y - f.y, h.x - f.x); for (let i = 1; i < 9; i++) zone(S, f.x + Math.cos(a) * (1 + i * 2.1), f.y + Math.sin(a) * (1 + i * 2.1), 1.5, .3 + i * .12, 18, 0); } } if (over) { call(1, 3 + up.length); if (rage) call(3, 1); go(0, 3.6); } }
+   } else if (kind === 1) { // The Burning King stalks round the hall, sweeps it with breath, and lights pyres underfoot
+      if (f.mode === 0) { const a = f.w * .3; turn(aim, 3); move(c.x + Math.cos(a) * 8, c.y + Math.sin(a) * 6, 4.2); stride(2.4); if (f.cd <= 0) { f.cd = rage ? 1.1 : 1.6; volley(8, rage ? 5 : 3, .22, 10.5, { dmg: 11, r: .45 }); } if (over) { f.sweep = Math.random() < .5 ? -1 : 1; next(.8); } }
+      else if (f.mode === 1) { turn(aim - f.sweep * 1.1, 5); if (over) { go(2, 2.4); say(1); } }
+      else if (f.mode === 2) { f.a += f.sweep * (rage ? 1.2 : .95) * dt; for (const h of up) { const q = Math.hypot(h.x - f.x, h.y - f.y); if (q < 10.5 && Math.abs(angDiff(Math.atan2(h.y - f.y, h.x - f.x), f.a)) < .36) hurtHero(S, h, 16); } if (over) go(0, 3.8); }
+      else { turn(aim, 3); if (past(2.3)) call(2, 1 + (up.length > 1)); for (const v of rage ? [2.2, 1.75, 1.3, .85, .4] : [2.2, 1.5, .8]) if (past(v)) for (const h of up) { zone(S, h.x, h.y, 2, .85, 20, 1); const a = Math.random() * 6.283; zone(S, h.x + Math.cos(a) * 4.5, h.y + Math.sin(a) * 4.5, 2, 1, 20, 1); } if (over) go(0, 3.8); }
+   } else if (kind === 2) { // Death drifts, vanishes and reaps from behind, and raises the dead
+      if (f.mode === 0) { turn(aim, 3); if (td > 5) { move(t.x, t.y, 3.6); stride(4); } if (f.cd <= 0) { f.cd = rage ? .95 : 1.4; volley(5, rage ? 9 : 7, .2, 9.5, { dmg: 11, r: .42 }); } if (over) next(1); }
+      else if (f.mode === 1) { if (past(.55)) { const h = up[Math.floor(Math.random() * up.length)]; f.x = clamp(h.x - Math.cos(h.a) * 2.6, c.x - 21, c.x + 21); f.y = clamp(h.y - Math.sin(h.a) * 2.6, c.y - 17, c.y + 17); f.a = Math.atan2(h.y - f.y, h.x - f.x); zone(S, f.x, f.y, 4.6, 1.1, 28, 2); } if (over) go(2, .95); }
+      else if (f.mode === 2) { if (past(.45)) say(1); if (over) { f.hops = (f.hops || 0) + 1; if (f.hops < (rage ? 4 : 2)) { go(1, .9); say(0); } else { f.hops = 0; go(0, 3.8); } } }
+      else { turn(aim, 3); if (past(1.9)) { say(3); call(1, 4 + up.length * 2); if (rage) call(0, 3); } if (past(1)) volley(5, 20, 6.283 / 20, 7, { dmg: 11, r: .42 }, 0); if (over) go(0, 3.8); }
+   } else { // The Seraph wheels overhead shedding feathers, turns a cross of light, and calls down judgement
+      if (f.mode === 0) { const a = f.w * .5; turn(aim, 3); move(c.x + Math.cos(a) * 13, c.y + Math.sin(a) * 9, 9); stride(6); if (f.cd <= 0) { f.cd = rage ? .8 : 1.15; f.ring = (f.ring || 0) + .21; volley(9, 11, 6.283 / 11, 7.5, { dmg: 10, r: .35 }, f.ring); } if (over) { f.sweep = Math.random() < .5 ? -1 : 1; next(1.5); } }
+      else if (f.mode === 1) { move(c.x, c.y, 13); if (over) { go(2, rage ? 4.6 : 3.6); say(1); } }
+      else if (f.mode === 2) { f.a += f.sweep * (rage ? .62 : .46) * dt; for (const h of up) { const q = Math.hypot(h.x - f.x, h.y - f.y), a = angDiff(Math.atan2(h.y - f.y, h.x - f.x), f.a), off = a - Math.round(a / 1.5708) * 1.5708; if (q < 24 && q * Math.abs(Math.sin(off)) < .8) hurtHero(S, h, 18); } if (over) go(0, 4.2); }
+      else { turn(aim, 3); if (past(2.4)) call(0, 3 + up.length); for (const v of rage ? [2.3, 1.8, 1.3, .8, .3] : [2.2, 1.5, .8]) if (past(v)) { for (const h of up) zone(S, h.x, h.y, 1.9, .95, 20, 3); const o = Math.random() * 6; for (let i = 0; i < 7; i++) zone(S, c.x + Math.cos(o + i * .9) * (4 + v * 4), c.y + Math.sin(o + i * .9) * (4 + v * 3), 1.9, 1.15, 20, 3); } if (over) go(0, 4.2); }
+   }
+   if (!gone(S, f) && !(kind === 0 && f.mode === 2)) for (const h of up) if (Math.hypot(h.x - f.x, h.y - f.y) < 1.9) hurtHero(S, h, FOES[4].dmg);
 }
 function stepCracks(S, up, dt) {
    if (S.freeze > 0) return;
@@ -577,7 +610,7 @@ export function glideHero(h, dt) {
 // ---------- autopilot: title screen demo and tests ----------
 export function nearestTarget(S, h, range) {
    let t = null, bd = range;
-   for (const f of S.foes) if (f.hp > 0) { const d = Math.hypot(f.x - h.x, f.y - h.y); if (d < bd && sees(S.map, h.x, h.y, f.x, f.y)) { bd = d; t = f; } }
+   for (const f of S.foes) if (f.hp > 0 && !gone(S, f)) { const d = Math.hypot(f.x - h.x, f.y - h.y); if (d < bd && sees(S.map, h.x, h.y, f.x, f.y)) { bd = d; t = f; } }
    for (const c of S.cracks) if (c.hp > 0) { const d = Math.hypot(c.x - h.x, c.y - h.y) + 2; if (d < bd && sees(S.map, h.x, h.y, c.x, c.y)) { bd = d; t = c; } }
    return t;
 }

@@ -6,8 +6,10 @@ import { UnrealBloomPass } from '../lib/three/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from '../lib/three/postprocessing/OutputPass.js';
 import { ShaderPass } from '../lib/three/postprocessing/ShaderPass.js';
 import { mergeGeometries } from '../lib/three/utils/BufferGeometryUtils.js';
-import { heroModel, foeGeos, deathBoss, discGeo, arrowGeo, charMat, glowMat, hallLight, setDetail, part, plate, lathe, box, ball, cyl, cone, torus, FOE_GLOW, BONE, TAU, lerp } from './characters.js';
+import { heroModel, SIZE, foeGeos, deathBoss, discGeo, arrowGeo, charMat, glowMat, hallLight, setDetail, part, plate, lathe, box, ball, cyl, cone, torus, FOE_GLOW, BONE, TAU, lerp } from './characters.js';
 import { CELL, HEROES, FOES, wingOf, rngFrom, solid } from './sim.js';
+import { createSpecials } from './specials.js';
+import { BOSS_GLOW, gatekeeper, burningKing, seraph, createHazards, boulderGeo, featherGeo } from './bosses.js';
 
 // One look per wing: floor tint, wall tint, glow, sky light, fog
 const WINGS = [
@@ -84,19 +86,19 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
    const scene = new T.Scene(), cam = new T.PerspectiveCamera(36, 1, 1, 120); scene.fog = new T.Fog(0, 37, 66);
    const hemi = new T.HemisphereLight(0xffffff, 0x1a1420, .5), moon = new T.DirectionalLight(0xffffff, 1.35); moon.castShadow = true; moon.shadow.mapSize.setScalar(touch ? 1024 : 2048); moon.shadow.bias = -.0006; moon.shadow.normalBias = .04;
    Object.assign(moon.shadow.camera, { left: -26, right: 26, top: 22, bottom: -22, near: 1, far: 70 }); scene.add(hemi, moon, moon.target);
-   const lamps = HEROES.map(h => { const l = new T.PointLight(new T.Color(h.color).lerp(WHITE, .5), 0, 18, 1.35); l.position.y = 4; scene.add(l); return l; });
+   const lamps = HEROES.map(h => { const l = new T.PointLight(new T.Color(h.color).lerp(WHITE, .5), 0, 20, 1.35); scene.add(l); return l; }); // hung high in draw() so they never bleach the top of a tall head
    if (!touch && !low) for (const l of lamps.slice(0, 1)) { l.castShadow = true; l.shadow.mapSize.setScalar(512); l.shadow.bias = -.004; l.shadow.normalBias = .06; }
    const flashes = Array.from({ length: touch || low ? 2 : 6 }, () => { const l = new T.PointLight(0xffffff, 0, 16, 1.6); l.life = 0; scene.add(l); return l; });
 
    const texF = stone(low ? 128 : 512, 5, 11), texW = stone(low ? 64 : 256, 2, 29);
    const matF = new T.MeshStandardMaterial({ ...texF, vertexColors: true, metalness: .1, emissiveIntensity: .8, normalScale: new T.Vector2(1.1, 1.1) }), matW = new T.MeshStandardMaterial({ map: texW.map, normalMap: texW.normalMap, roughnessMap: texW.roughnessMap, metalness: .12, normalScale: new T.Vector2(1.3, 1.3) }), matShade = new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), matTop = new T.MeshStandardMaterial({ map: texF.map, normalMap: texF.normalMap, roughnessMap: texF.roughnessMap, metalness: .1 }), matTrim = new T.MeshBasicMaterial(), matBody = glowMat(), matFoe = glowMat(), matChar = charMat(hallLight(gl), .9);
    const level = new T.Group(); scene.add(level);
-   const heroes = HEROES.map((_, i) => { const m = heroModel(i, matChar); m.group.visible = false; m.group.scale.setScalar(1.36); scene.add(m.group); return m; });
-   const boss = deathBoss(matChar); boss.group.visible = false; scene.add(boss.group);
+   const heroes = HEROES.map((_, i) => { const m = heroModel(i, matChar); m.group.visible = false; m.group.scale.setScalar(1.36 * SIZE[i]); scene.add(m.group); return m; });
+   const lords = [gatekeeper, burningKing, deathBoss, seraph].map(make => { const o = make(matChar); o.group.visible = false; scene.add(o.group); return o; }), doing = { mode: -1, T: 0 };
 
    const inst = (geo, mat, n, shadow = true) => { const m = new T.InstancedMesh(geo, mat, n); m.count = 0; m.frustumCulled = false; m.castShadow = shadow; m.setColorAt(0, WHITE); scene.add(m); return m; };
    if (touch || low) setDetail(.6);
-   const foeMesh = foeGeos().map(g => { const m = inst(g, matChar, 170); m.step = new T.InstancedBufferAttribute(new Float32Array(170), 1); g.setAttribute('aStep', m.step); return m; }); // aStep: where each monster is in its stride
+   const foeMesh = foeGeos().map(g => { const m = inst(g, matChar, 170); m.step = new T.InstancedBufferAttribute(new Float32Array(340), 2); g.setAttribute('aStep', m.step); return m; }); // aStep: where each monster is in its stride, and how far its hips trail its shoulders
    const wingGeo = s => mergeGeometries([part(plate([[0, .25], [.75, .5], [.95, .2], [.6, -.05], [.7, -.45], [.35, -.5], [0, -.15]], .03), 0xb8ab98, { r: [Math.PI / 2, 0, 0], s: [s, 1, 1] }), part(new T.CircleGeometry(.12, 10), FOE_GLOW[1], { p: [s * .62, .04, .22], r: [-Math.PI / 2, 0, 0], g: 2.5 })]);
    const wingMesh = [-1, 1].map(s => inst(wingGeo(s), matFoe, 170)); matFoe.side = T.DoubleSide;
    const glowBasic = (o = {}) => new T.MeshBasicMaterial({ color: 0xffffff, ...o });
@@ -114,7 +116,7 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
          float a=smoothstep(.02,.3,h)*(1.-tail*.45); if(a<.02) discard; gl_FragColor=vec4(c,a); }` });
    // Lightning: a few forked bolts leaping off the ball, thrown to a new angle every frame
    const arcGeo = mergeGeometries([0, 1, 2].flatMap(i => { let a = new T.Vector3(), dir = new T.Vector3(Math.cos(i * 2.1), Math.sin(i * 3.7) * .7, Math.sin(i * 2.1)).normalize(); return [1, 2, 3, 4].map(j => { const b = dir.clone().multiplyScalar(j * .2).add(V.set(Math.sin(j * 9 + i * 5), Math.sin(j * 7 + i), Math.cos(j * 11 + i * 3)).multiplyScalar(j < 4 ? .1 : .03)), g = cyl(.007 + (4 - j) * .005, .012 + (4 - j) * .005, a.distanceTo(b), 4); g.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), b.clone().sub(a).normalize())); g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); a = b; return part(g, 0xffffff); }); }));
-   const shotMesh = { 1: inst(arrowGeo(), matChar, 160), 2: inst(discGeo(), matChar, 40), blur: inst(mergeGeometries([0, 1, 2].map(i => part(new T.RingGeometry(.9, .98, 20, 1, i * TAU / 3, 1.2), 0xffffff, { r: [-Math.PI / 2, 0, 0] }))), glowBasic({ transparent: true, opacity: .45, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide }), 40, false), 3: inst(ball(.42, low ? 2 : 3), matFlame, 160, false), 6: inst(ball(.2, 2), glowBasic(), 160, false), arc: inst(arcGeo, glowBasic(), 480, false), 4: inst(ball(1), glowBasic(), 220, false) };
+   const shotMesh = { 1: inst(arrowGeo(), matChar, 160), 2: inst(discGeo(), matChar, 40), blur: inst(mergeGeometries([0, 1, 2].map(i => part(new T.RingGeometry(.9, .98, 20, 1, i * TAU / 3, 1.2), 0xffffff, { r: [-Math.PI / 2, 0, 0] }))), glowBasic({ transparent: true, opacity: .45, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide }), 40, false), 3: inst(ball(.42, low ? 2 : 3), matFlame, 160, false), 6: inst(ball(.2, 2), glowBasic(), 160, false), arc: inst(arcGeo, glowBasic(), 480, false), 4: inst(ball(1), glowBasic(), 220, false), 7: inst(boulderGeo(), matChar, 60), 9: inst(featherGeo(), matChar, 200, false) };
    // Generators: a stone maw that spits monsters. Base, body and orbiting skulls react to damage.
    const CR = rngFrom(77), facet = g => { if (g.index) g = g.toNonIndexed(); g.computeVertexNormals(); return g; };
    const cluster = [
@@ -146,6 +148,7 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
    const wave = (x, z, r, hex, life = .5, y = .15) => { const m = nextOf(waves, wi); m.position.set(x, y, z); m.r = r; m.life = m.max = life; m.material.color.set(hex).multiplyScalar(1.8); m.visible = true; };
    const flash = (x, z, hex, power, life = .3) => { const l = nextOf(flashes, fi); l.position.set(x, 2.2, z); l.color.set(hex); l.pw = power; l.life = l.max = life; };
 
+   const specials = createSpecials(scene, { low, sparks }), hazards = createHazards(scene, { sparks, wave, flash, chip: specials.chip }), late = []; let ready = false; const after = (s, fn) => late.push({ s, fn });
    // Post: bloom, then tone map, then a light grade with vignette
    const rt = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: low || touch ? 0 : 4 }), comp = new EffectComposer(gl, rt); comp.addPass(new RenderPass(scene, cam));
    const bloom = new UnrealBloomPass(new T.Vector2(4, 4), .5, .5, 1); // Never let one invalid pixel spread through the blur as a black square
@@ -153,9 +156,10 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
    if (!low) comp.addPass(bloom); comp.addPass(new OutputPass());
    const grade = new ShaderPass({ uniforms: { tDiffuse: { value: null }, hurt: { value: 0 }, dark: { value: 0 }, cold: { value: 0 }, t: { value: 0 } }, vertexShader: 'varying vec2 u; void main(){u=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u; uniform sampler2D tDiffuse; uniform float hurt,dark,cold,t; void main(){ vec2 d=u-.5; float r=dot(d,d); vec2 o=d*r*(.006+hurt*.012+cold*.012); vec3 c=vec3(texture2D(tDiffuse,u-o).r,texture2D(tDiffuse,u).g,texture2D(tDiffuse,u+o).b); float l=dot(c,vec3(.3,.6,.1)); c=mix(c,vec3(l)*vec3(.85,1.02,.95),cold*.7); c=mix(c,c*vec3(1.08,1.02,.92)+vec3(.012,.006,.0),.82); c*=1.-r*1.15; c+=vec3(.6,.02,.06)*hurt*r*r*2.6; c+=(fract(sin(dot(u+t,vec2(12.9,78.2)))*43758.5)-.5)*.018; gl_FragColor=vec4(c*(1.-dark),1.); }' }); comp.addPass(grade);
 
-   let S0 = null, floor0 = -1, seed0 = -1, W = WINGS[0], shake = 0, hurt = 0, scale = 1, time = 0, slow = 0, frames = 0, fsum = 0;
+   let S0 = null, floor0 = -1, seed0 = -1, W = WINGS[0], shake = 0, hurt = 0, scale = 1, time = 0, slow = 0, frames = 0, fsum = 0, trial = null, cap = 0;
    const look = new T.Vector3(), cur = new T.Vector3(); let bz = [], exitG = null, snap = true;
-   const size = () => { const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio, low ? .5 : touch ? 1.5 : 2) * scale; gl.setPixelRatio(pr); gl.setSize(w, h, false); comp.setPixelRatio(pr); comp.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); sparks.mat.uniforms.h.value = h * pr * 1.5; };
+   const size = () => { const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio, low ? .5 : touch ? 1.5 : 2) * scale * (touch || low ? 1 : Math.max(1, 1.5 / devicePixelRatio)); // small figures need the extra pixels on ordinary screens
+      gl.setPixelRatio(pr); gl.setSize(w, h, false); comp.setPixelRatio(pr); comp.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); sparks.mat.uniforms.h.value = h * pr * 1.5; };
    addEventListener('resize', size); size();
 
    function build(S) {
@@ -202,9 +206,9 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
       for (let i = 0; i < 5; i++) { const r = new T.Mesh(new T.CylinderGeometry(2.9 - i * .52, 2.9 - i * .52, .16, 40), matW.clone()); r.material.color.set(W.wall).multiplyScalar(.8 - i * .1); r.position.y = .02 + i * .035; r.receiveShadow = true; const e = new T.Mesh(torus(2.9 - i * .52, .035, TAU, 48), matTrim); e.rotation.x = Math.PI / 2; e.position.y = .08; r.add(e); exitG.add(r); exitG.rings.push(r); }
       exitG.beam = new T.Mesh(new T.CylinderGeometry(2.1, 2.7, 14, 40, 1, true), new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, uniforms: { c: { value: new T.Color(W.glow) }, t: { value: 0 }, k: { value: 0 } }, vertexShader: 'varying vec2 u; void main(){u=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u; uniform vec3 c; uniform float t,k; void main(){ float s=.55+.45*sin(u.x*62.8+t*2.)*sin(u.x*25.1-t); gl_FragColor=vec4(c*pow(clamp(1.-u.y,0.,1.),2.4)*s*k*.75,1.); }' })); exitG.beam.position.y = 7; exitG.add(exitG.beam); level.add(exitG);
    }
-   const put = (m, x, y, z, ry, s, col, rx = 0, rz = 0, sy = s, step = 0) => { if (m.count >= m.instanceMatrix.count) return; if (m.step) { m.step.setX(m.count, step); m.step.needsUpdate = true; } m.setMatrixAt(m.count, M.compose(V.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz, 'YXZ')), SC.set(s, sy, s))); m.setColorAt(m.count, col); m.count++; };
+   const put = (m, x, y, z, ry, s, col, rx = 0, rz = 0, sy = s, step = 0, hips = 0) => { if (m.count >= m.instanceMatrix.count) return; if (m.step) { m.step.setXY(m.count, step, hips); m.step.needsUpdate = true; } m.setMatrixAt(m.count, M.compose(V.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz, 'YXZ')), SC.set(s, sy, s))); m.setColorAt(m.count, col); m.count++; };
 
-   const flinch = new WeakMap(), fallen = []; // struck monsters, and dead ones still toppling
+   const gaits = new WeakMap(), flinch = new WeakMap(), fallen = []; // struck monsters, and dead ones still toppling
    const api = {
       canvas, cam, get shake() { return shake; },
       // World position under a screen point, for mouse aim
@@ -219,12 +223,12 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
          if (k === 'h' && e.length > 5) { let hit = null, bd = 1.5; for (const f of S.foes) { const d = Math.hypot(f.x - x, f.y - y); if (d < bd) { bd = d; hit = f; } } if (hit) flinch.set(hit, { dir, force, t: 0 }); if (b === 0 && me === 0) shake = Math.max(shake, Math.min(.3, a / 150)); }
          if (k === 'k' && a < 4 && fallen.length < (low ? 12 : 40)) { const v = Math.min(34, dir * 1.1), q = b || 0; fallen.push({ hop: .15 + v * .045, type: a, x, y, dir: q, vx: Math.cos(q) * v, vy: Math.sin(q) * v, t: 0 }); }
          if (k === 'h') { sparks.burst(x, 1.2, y, low ? 1 : 2 + Math.min(10, a / 5), 5, .2, .3, HEROES[b]?.color || 0xffc070); if (!low) sparks.burst(x, 1.3, y, 5, 9, .11, .26, 0xffe2b0, 1, 14); }
-         else if (k === 'k') { const c = FOE_GLOW[a]; if (a === 4) { sparks.burst(x, 2.5, y, 260, 17, .7, 1.8, c); sparks.burst(x, 2.5, y, 160, 9, .5, 2.4, 0xffe0a0); for (let i = 0; i < 4; i++) wave(x, y, 9 + i * 6, c, .8 + i * .3); flash(x, y, c, 900, 1.4); shake = 1.4; } else { sparks.burst(x, .9, y, low ? 4 : a === 3 ? 26 : 11, 6.5, .34, .65, c); sparks.burst(x, .6, y, 4, 4, .5, .4, W.glow, .6, 2); if (a === 3) { wave(x, y, 3.4, c); shake = Math.max(shake, .25); } } }
+         else if (k === 'k') { const c = FOE_GLOW[a]; if (a === 4) { const c = BOSS_GLOW[wingOf(S.floor)]; hazards.clear(); if (wingOf(S.floor) === 0) specials.chip(x, y, 90, 11, 1.2); sparks.burst(x, 2.5, y, 260, 17, .7, 1.8, c); sparks.burst(x, 2.5, y, 160, 9, .5, 2.4, 0xffe0a0); for (let i = 0; i < 4; i++) wave(x, y, 9 + i * 6, c, .8 + i * .3); flash(x, y, c, 900, 1.4); shake = 1.4; } else { sparks.burst(x, .9, y, low ? 4 : a === 3 ? 26 : 11, 6.5, .34, .65, c); sparks.burst(x, .6, y, 4, 4, .5, .4, W.glow, .6, 2); if (a === 3) { wave(x, y, 3.4, c); shake = Math.max(shake, .25); } } }
          else if (k === 'c') { sparks.burst(x, .8, y, 70, 11, .55, 1, W.glow); wave(x, y, 6.5, W.glow, .6); wave(x, y, 3.5, 0xffffff, .35); flash(x, y, W.glow, 300, .55); shake = Math.max(shake, .5); }
          else if (k === 'f') { const side = heroes[a].swing(e[5]); if (a === 0) { const m = nextOf(arcs, ai); m.position.set(x, 1.1, y); m.rotation.y = -b; m.rotation.x = .2 - Math.PI / 2; m.scale.y = side; m.life = .18; m.wait = .1; } else sparks.burst(x + Math.cos(b), 1.1, y + Math.sin(b), 2, 3, a === 1 ? .12 : .28, .18, a === 3 ? 0xff7a28 : hc, .5, 0); }
-         else if (k === 's') { flash(x, y, hc, 700, .9); shake = Math.max(shake, .8); [0, 1, 2].forEach(i => wave(x, y, [11, 6, 9, 14][a] - i * 2.4, i ? hc : 0xffffff, .55 + i * .2)); sparks.burst(x, 1, y, 120, 15, .55, 1, hc); }
+         else if (k === 's') { heroes[a].power(); after([.15, .1, .12, .16][a], () => { flash(x, y, [0xff7a30, hc, 0xbfe0ff, 0x8ac8ff][a], 130, .7); shake = Math.max(shake, a === 0 ? 1 : .45); specials.go(a, x, y, S); }); } // the blow lands a moment after he moves
          else if (k === 'u') { sparks.burst(x, 1.1, y, 8, 5, .3, .35, 0xff3050); if (a === me) { hurt = .8; shake = Math.max(shake, .3); } }
-         else if (k === 'd') { wave(x, y, 5, 0xff3050, .8); sparks.burst(x, 1, y, 50, 7, .5, 1.1, hc); }
+         else if (k === 'd') { sparks.burst(x, 1.4, y, 34, 5, .34, .6, 0xc01830, 1, 12); flash(x, y, 0xff3050, 200, .6); after([1.1, .92, 1, 1.15][a], () => sparks.burst(x, .15, y, 22, 3.5, .5, .6, 0x9a8a78, .4, 1)); }
          else if (k === 'r' || k === 'j') { wave(x, y, 4, hc, .7); sparks.burst(x, .3, y, 60, 3, .5, 1.2, hc, 3, 1); flash(x, y, hc, 260, .7); }
          else if (k === 'q') sparks.burst(x, 1, y, 50, 3, .5, 1.4, hc, 2, -2);
          else if (k === 'v') { wave(x, y, 2.6, 0xffe08a, .7); sparks.burst(x, .4, y, 26, 2, .4, 1, 0xffe08a, 4, 0); }
@@ -235,13 +239,15 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
          else if (k === 'p') sparks.burst(x, 1, y, 4, 4, .22, .25, hc || FOE_GLOW[2]);
          else if (k === 'a') sparks.burst(x, .2, y, 5, 3, .35, .5, W.glow, 1.4, 2);
          else if (k === 'w') sparks.burst(x, 1.6, y, 5, 3, .3, .25, FOE_GLOW[2], .5, 0);
-         else if (k === 'y') { shake = Math.max(shake, .55); wave(x, y, 8, FOE_GLOW[4], .6, 2); }
+         else if (k === 'W') hazards.mark(x, y, a, b, dir);
+         else if (k === 'y') { const kind = Math.floor(a / 10), act = a % 10; shake = Math.max(shake, [[.25, 1, .22], [.3, .5, 0], [.2, .45, 0, .5], [.2, .5, 0]][kind][act] || 0);
+            if (kind === 0) sparks.burst(x, .15, y, act === 2 ? 5 : 16, act === 1 ? 9 : 4, .5, .6, 0x9a8468, .6, 4); else if (kind === 2 && act < 1) sparks.burst(x, 1.6, y, 60, 4, .5, .9, 0x4a1020, 1.4, -1); else if (act === 0) sparks.burst(x, 2.2, y, 40, 5, .45, .8, BOSS_GLOW[kind], 1.6, 0); }
          else if (k === 'm') { shake = Math.max(shake, .3); sparks.burst(x, .5, y, 16, 6, .4, .5, 0xb0b8bc); }
          else if (k === 'e') { wave(x, y, 9, 0xffb04a, 1); flash(x, y, 0xffa040, 700, 1); shake = .7; }
       },
       draw(S, me, dt, { orbit = false, dark = 0, aim = null } = {}) {
          time += dt; const t = time;
-         if (S.floor !== floor0 || S.seed !== seed0 || S.map !== S0) { S0 = S.map; build(S); }
+         if (S.floor !== floor0 || S.seed !== seed0 || S.map !== S0) { S0 = S.map; build(S); hazards.clear(); late.length = 0; if (!ready) { ready = true; gl.setRenderTarget(rt); gl.compile(scene, cam); gl.setRenderTarget(null); } } // so no power or boss stutters the first time it shows
          // camera
          const mine = S.heroes[me], live = S.heroes.filter(Boolean), tgt = mine || live[0], portrait = innerHeight > innerWidth;
          if (orbit && live.length) { look.set(0, 0, 0); for (const h of live) look.add(V.set(h.x / live.length, 0, h.y / live.length)); } else if (tgt) { look.set(tgt.x, 0, tgt.y); if (aim) look.add(V.set(Math.max(-3.5, Math.min(3.5, (aim.x - tgt.x) * .13)), 0, Math.max(-3, Math.min(3, (aim.y - tgt.y) * .13)))); if (mine?.down && !portrait) { const o = live.find(h => !h.down); if (o) look.lerp(V.set(o.x, 0, o.y), .5); } }
@@ -258,23 +264,29 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
             g.position.set(h.x, diving ? -diving * diving * 4 : 0, h.y); g.rotation.y = Math.PI / 2 - h.a; m.tick(h, t, dt); m.ring.material.opacity = h.inv > .4 ? .35 + Math.sin(t * 26) * .35 : h.down ? .25 : .8;
             // Lanterns share their light when heroes stand together, so a full party never washes out the scene
             let crowd = 1; for (const o of live) if (o !== h) crowd += .85 * Math.max(0, 1 - Math.hypot(o.x - h.x, o.y - h.y) / 12);
-            l.position.set(h.x, 4, h.y + .8); l.intensity = (h.down ? 5 : 27 + Math.sin(t * 9 + i) * 1.5) / crowd;
+            l.position.set(h.x, 7, h.y + .8); l.intensity = (h.down ? 10 : 56 + Math.sin(t * 9 + i) * 3) / crowd;
             if (h.dashT > 0) sparks.burst(h.x, .8, h.y, 3, 1.2, .55, .35, HEROES[i].color, .4, 0);
             if (h.relic >= 0 && Math.random() < dt * 30) { const a = Math.random() * TAU; COL.set(LOOT_GLOW[h.relic + 2]); sparks.add(h.x + Math.cos(a), .2, h.y + Math.sin(a), 0, 2.4, 0, .32, .8, COL, 0); }
             if (h.charge >= 100 && !h.down && Math.random() < dt * 14) { const a = t * 6 + Math.random(); COL.set(HEROES[i].color); sparks.add(h.x + Math.cos(a) * 1.05, .15, h.y + Math.sin(a) * 1.05, 0, 1, 0, .34, .6, COL, 0); } });
          // foes
          for (const m of [...foeMesh, ...wingMesh, crackMesh, wreckMesh, orbitMesh, ...lootMesh, ...Object.values(shotMesh)]) m.count = 0;
-         matFlame.uniforms.t.value = t; boss.group.visible = false; const frozen = S.freeze > 0;
+         matFlame.uniforms.t.value = t; for (const o of lords) o.group.visible = false; const frozen = S.freeze > 0, kind = wingOf(S.floor); let lord = null;
          for (const f of S.foes) { if (f.hp <= 0) continue;
             // Struck: a light flash, then a damped spring tips it the way the blow went, twists it, and rocks it back upright
             const fl = flinch.get(f); let lean = 0, tip = 0, twist = 0;
             if (fl && (fl.t += dt) < .8) { const rel = fl.dir - f.a, u = fl.t, e = .8 * Math.min(1.1, .12 + fl.force / 22) * Math.exp(-6 * u) * (u < .04 ? u / .04 : Math.cos((u - .04) * 10)); lean = e * Math.cos(rel); tip = e * Math.sin(rel); twist = e * Math.sin(rel) * .7; if (fl.force < 2) { const z = Math.exp(-5 * u) * .3; lean = (Math.random() - .5) * z; tip = (Math.random() - .5) * z; } }
             const v = f.hit > 0 ? 1.7 : frozen ? .45 : 1; COL.setRGB(v, v, v * (frozen ? .7 : 1)); const ry = Math.PI / 2 - f.a + twist, w = frozen || f.stun > 0 ? 0 : t;
-            if (f.type === 4) { boss.group.visible = true; boss.group.position.set(f.x, 0, f.y); boss.group.rotation.y = ry; boss.tick(f, frozen ? t * .3 : t); if (Math.random() < dt * 40) sparks.burst(f.x, 2.4, f.y, 1, 2, .4, .8, FOE_GLOW[4], .5, 1); }
-            else if (f.type === 0) { const b = w * 9 + f.id; put(foeMesh[0], f.x, .14 + Math.sin(b * .3) * .1, f.y, ry, 1.3, COL, .12 + lean, Math.sin(b * .22) * .06 + tip); }
-            else if (f.type === 1) { const b = w * 11 + f.id; put(foeMesh[1], f.x, Math.abs(Math.sin(b)) * .08, f.y, ry, 1.45, COL, .08 + lean, Math.sin(b) * .04 + tip, 1.45, b); }
-            else if (f.type === 2) put(foeMesh[2], f.x, 0, f.y, ry, 1.36, COL, .06 + lean * .8, tip, 1.36, w * 5 + f.id);
-            else { const b = w * 5 + f.id, up = f.mode === 1; if (up && Math.random() < dt * 25) sparks.burst(f.x, .2, f.y, 2, 3, .3, .4, FOE_GLOW[3]); put(foeMesh[3], f.x, 0, f.y, ry, 1, COL, (up ? -.28 : f.mode === 2 ? .35 : 0) + lean * .25, Math.sin(b) * .035 + tip * .3, 1, b); } }
+            // Legs move with the ground covered and the angle turned. Hips catch up with the shoulders, and it leans into the turn.
+            let gt = gaits.get(f); if (!gt) gaits.set(f, gt = { x: f.x, y: f.y, a: f.a, hip: f.a, ph: f.id, bank: 0 });
+            const da = f.a - gt.a - TAU * Math.round((f.a - gt.a) / TAU), was = f.a - gt.hip, trail = Math.max(-1.1, Math.min(1.1, was - TAU * Math.round(was / TAU))) * Math.exp(-4.5 * dt);
+            gt.ph += Math.min(.6, Math.hypot(f.x - gt.x, f.y - gt.y) * 1.9 + Math.abs(da) * .5); gt.x = f.x; gt.y = f.y; gt.a = f.a; gt.hip = f.a - trail; gt.bank = lerp(gt.bank, Math.max(-.16, Math.min(.16, da / Math.max(dt, .001) * .03)), Math.min(1, dt * 8)); tip += gt.bank;
+            if (f.type === 4) { const o = lords[kind], pace = frozen ? .35 : 1; lord = f; if (doing.id !== f.id || doing.seed !== S.seed || doing.mode !== f.mode) { doing.id = f.id; doing.seed = S.seed; doing.mode = f.mode; doing.T = 0; } doing.T += dt * pace; doing.t = (doing.t || 0) + dt * pace;
+               o.group.visible = true; o.group.position.set(f.x, 0, f.y); o.group.rotation.y = ry; o.tick(f, doing.t, doing.T, dt * pace); if (kind && !(kind === 2 && f.mode === 1) && Math.random() < dt * 34) sparks.burst(f.x, kind === 1 ? 3 : 2.4, f.y, 1, 2, kind === 1 ? .55 : .35, .8, BOSS_GLOW[kind], 1.2, -1);
+               if (kind === 1 && f.mode === 2) for (let i = 0; i < 26; i++) { const u = (t * 1.7 + i * .618) % 1, a = f.a + Math.sin(i * 7.3) * .3 * (.5 + u * .5), d = 1.6 + u * 8.6; COL.setRGB(i * .37 % 1, 1, 1); put(shotMesh[3], f.x + Math.cos(a) * d, 2.6 - u * 1.6 + Math.sin(i * 3) * .3, f.y + Math.sin(a) * d, Math.PI / 2 - a, 1.2 + u * 3 * (1 - u * .35), COL); } }
+            else if (f.type === 0) { const b = w * 9 + f.id; put(foeMesh[0], f.x, .14 + Math.sin(b * .3) * .1, f.y, ry, 1.3, COL, .12 + lean, Math.sin(b * .22) * .06 + tip, 1.3, 0, trail); }
+            else if (f.type === 1) { const b = gt.ph; put(foeMesh[1], f.x, Math.abs(Math.sin(b)) * .08, f.y, ry, 1.45, COL, .08 + lean, Math.sin(b) * .04 + tip, 1.45, b, trail); }
+            else if (f.type === 2) put(foeMesh[2], f.x, 0, f.y, ry, 1.36, COL, .06 + lean * .8, tip, 1.36, gt.ph, trail);
+            else { const b = gt.ph, up = f.mode === 1; if (up && Math.random() < dt * 25) sparks.burst(f.x, .2, f.y, 2, 3, .3, .4, FOE_GLOW[3]); put(foeMesh[3], f.x, 0, f.y, ry, 1, COL, (up ? -.28 : f.mode === 2 ? .35 : 0) + lean * .25, Math.sin(b) * .035 + tip * .3, 1, b, trail); } }
          // The dead go over backwards along the killing blow, slide, and sink away
          for (let i = fallen.length; i--;) {
             const d = fallen[i]; if ((d.t += dt) > .8) { fallen.splice(i, 1); continue; }
@@ -310,16 +322,21 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
                if (Math.random() < dt * 50) { COL.set(0x8ac4ff); sparks.add(s.x, 1.1, s.y, (Math.random() - .5) * 9, Math.random() * 4, (Math.random() - .5) * 9, .13, .2, COL, 6); }
                continue;
             }
+            else if (s.k === 7) put(shotMesh[7], s.x, 1.1, s.y, s.id, s.r * 1.15, WHITE, t * 7 + s.id);
+            else if (s.k === 8) { COL.setRGB(s.id * .37 % 1, 1, 1); put(shotMesh[3], s.x, 1.1, s.y, Math.PI / 2 - a, 1.35, COL); }
+            else if (s.k === 9) { put(shotMesh[9], s.x, 1.1, s.y, Math.PI / 2 - a, 1.1, WHITE, 0, Math.sin(t * 8 + s.id) * .6); continue; }
             else { COL.set(s.k === 5 ? FOE_GLOW[4] : FOE_GLOW[2]).multiplyScalar(1.35 + Math.sin(t * 20) * .25); put(shotMesh[4], s.x, 1.1, s.y, 0, s.r * .85, COL); }
-            if (Math.random() < dt * 28) { COL.set(s.slot >= 0 ? HEROES[s.slot].color : s.k === 5 ? FOE_GLOW[4] : FOE_GLOW[2]); sparks.add(s.x, 1.1, s.y, 0, .3, 0, .3, .32, COL, 0); } }
+            if (Math.random() < dt * 28) { COL.set(s.slot >= 0 ? HEROES[s.slot].color : s.k === 5 ? FOE_GLOW[4] : s.k === 7 ? 0x6a5c4c : FOE_GLOW[2]); sparks.add(s.x, 1.1, s.y, 0, .3, 0, .3, .32, COL, 0); } }
          for (const m of [...foeMesh, ...wingMesh, crackMesh, wreckMesh, orbitMesh, ...lootMesh, ...Object.values(shotMesh)]) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
          // braziers, exit
          S.braziers.forEach((b, i) => { const o = bz[i]; if (!o) return; o.fill.scale.setScalar(Math.max(.01, b.lit ? .01 : b.p)); o.zone.material.opacity = b.lit ? 0 : .3 + Math.sin(t * 3) * .15; if (b.lit || b.p > .02) { const k = b.lit ? 1 : b.p; if (Math.hypot(b.x - cur.x, b.y - cur.z) < 26 && Math.random() < dt * 75 * k) { COL.set(Math.random() < .3 ? 0xffe08a : 0xff7a20); sparks.add(b.x + (Math.random() - .5) * .9, 1.6, b.y + (Math.random() - .5) * .9, (Math.random() - .5) * .8, 2.6 + Math.random() * 2, (Math.random() - .5) * .8, .95 * k, .75, COL, -1); } } });
          exitG.rings.forEach((r, i) => { r.position.y = lerp(r.position.y, S.exit.open ? .02 - i * .32 : .02 + i * .035, Math.min(1, dt * 2)); r.rotation.y = S.exit.open ? t * .3 * (i % 2 ? 1 : -1) : 0; });
          exitG.beam.material.uniforms.t.value = t; const bk = exitG.beam.material.uniforms.k; bk.value = lerp(bk.value, S.exit.open ? 1 + S.exitT * 2 + diving * 3 : 0, Math.min(1, dt * 2));
          // effects
+         for (let i = late.length; i--;) if ((late[i].s -= dt) <= 0) late.splice(i, 1)[0].fn();
+         specials.tick(dt, t, S); hazards.tick(dt, t, frozen ? .35 : 1, cur, lord, kind, doing.T);
          for (const m of waves) if (m.life > 0) { m.life -= dt; const k = 1 - Math.max(0, m.life / m.max), e = 1 - (1 - k) ** 3; m.scale.setScalar(.3 + m.r * e); m.material.opacity = (1 - k) * .9; if (m.life <= 0) m.visible = false; }
-         for (const m of arcs) if (m.life > 0 && (m.wait -= dt) <= 0) { m.life -= dt; m.material.uniforms.k.value = (1 - Math.max(0, m.life / .18)) ** 1.8; m.visible = m.life > 0; } // waits for the axe to come round
+         for (const m of arcs) if (m.life > 0 && (m.wait -= dt) <= 0) { m.life -= dt; m.material.uniforms.k.value = (1 - Math.max(0, m.life / .18)) ** 1.8; m.visible = m.life > 0; } // waits for the sword to come round
          for (const l of flashes) { l.life = Math.max(0, l.life - dt); l.intensity = l.life > 0 ? l.pw * (l.life / l.max) ** 2 : 0; }
          // Idle lights visit the nearest lit braziers
          const fires = S.braziers.filter(b => b.lit && Math.hypot(b.x - cur.x, b.y - cur.z) < 28); let fk = 0; for (const l of flashes) if (l.life <= 0 && fk < fires.length) { const b = fires[fk++]; l.position.set(b.x, 3, b.y); l.color.set(0xff9a3c); l.intensity = 95 + Math.sin(t * 13 + fk) * 12 + Math.sin(t * 7.7) * 10; }
@@ -327,13 +344,18 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
          const u = grade.uniforms; u.hurt.value = hurt + (mine && !mine.down && mine.hp / mine.max < .3 ? .22 + Math.sin(t * 5) * .1 : 0); u.dark.value = Math.max(dark, S.phase === 'down' ? Math.max(0, S.phaseT - .9) / .6 : 0, S.phase === 'play' && S.phaseT < .6 ? 1 - S.phaseT / .6 : 0); u.cold.value = lerp(u.cold.value, frozen ? 1 : 0, Math.min(1, dt * 6)); u.t.value = t % 1;
          comp.render(dt);
          // Drop resolution if the device can't keep up, raise it again when it can
-         if (!low && document.visibilityState === 'visible') { fsum += dt; if (++frames >= 60) { const ms = fsum / frames * 1000; if (ms > 21 && scale > .5) { scale = Math.max(.5, scale - .13); size(); slow = 8; } else if (ms < 17.2 && scale < 1 && slow-- < 0) { scale = Math.min(1, scale + .1); size(); slow = 14; } frames = fsum = 0; } }
+         if (!low && document.visibilityState === 'visible') { fsum += dt; if (++frames >= 60) { const ms = fsum / frames * 1000; 
+            // Too slow: try fewer pixels, and keep them only if that really helps. A capped display is slow at any size.
+            if (trial) { if (ms > trial.ms * .88) { scale = trial.scale; cap = ms; size(); } trial = null; slow = 8; }
+            else if (ms > Math.max(21, cap * 1.25) && scale > .5) { trial = { ms, scale }; scale = Math.max(.5, scale * .76); size(); }
+            else if (ms < 17.2 && scale < 1 && slow-- < 0) { scale = Math.min(1, scale + .1); size(); slow = 14; }
+            frames = fsum = 0; } }
       },
       // Little hero pictures for the menu, drawn with the real models
       portraits(px = 320) {
          const s = new T.Scene(), c = new T.PerspectiveCamera(26, .85, .1, 30), r = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }); r.setSize(px * .85, px); r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 1.25;
          const k = new T.DirectionalLight(0xfff0dc, 2.6), b = new T.DirectionalLight(0xffc080, 1.8); k.position.set(3, 5, 5); b.position.set(-4, 3, -4); s.add(k, b, new T.HemisphereLight(0xffe8c8, 0x302018, .9)); c.position.set(0, 2.1, 6.2); c.lookAt(0, 1.2, 0);
-         const mat = charMat(hallLight(r), 1), out = HEROES.map((h, i) => { const m = heroModel(i, mat); m.group.rotation.y = i === 0 ? -.3 : .3; m.tick({ vx: 0, vy: 0, down: false, dashT: 0 }, .4, .5); m.group.scale.setScalar(i === 3 ? .92 : 1); s.add(m.group); r.render(s, c); const u = r.domElement.toDataURL(); s.remove(m.group); return u; });
+         const mat = charMat(hallLight(r), 1), out = HEROES.map((h, i) => { const m = heroModel(i, mat); m.group.rotation.y = i === 0 ? -.45 : .3; m.tick({ vx: 0, vy: 0, down: false, dashT: 0 }, .4, .5); m.group.scale.setScalar(SIZE[i] * (i === 3 ? .92 : 1)); s.add(m.group); r.render(s, c); const u = r.domElement.toDataURL(); s.remove(m.group); return u; });
          r.dispose(); r.forceContextLoss(); return out;
       },
    };
