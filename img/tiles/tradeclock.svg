@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400">
-<rect width="640" height="400" fill="#0d1f2b"/>
-<circle cx="320" cy="200" r="158" fill="#12303d"/>
-<path d="M320 200 183 121A158 158 0 0 1 399 63Z" fill="#2fbf8f"/>
-<circle cx="320" cy="200" r="158" fill="none" stroke="#e9f5ef" stroke-width="8"/>
-<g stroke="#e9f5ef" stroke-width="7" stroke-linecap="round"><path d="M320 56v22" transform="rotate(0 320 200)"/><path d="M320 62v10" transform="rotate(30 320 200)"/><path d="M320 62v10" transform="rotate(60 320 200)"/><path d="M320 56v22" transform="rotate(90 320 200)"/><path d="M320 62v10" transform="rotate(120 320 200)"/><path d="M320 62v10" transform="rotate(150 320 200)"/><path d="M320 56v22" transform="rotate(180 320 200)"/><path d="M320 62v10" transform="rotate(210 320 200)"/><path d="M320 62v10" transform="rotate(240 320 200)"/><path d="M320 56v22" transform="rotate(270 320 200)"/><path d="M320 62v10" transform="rotate(300 320 200)"/><path d="M320 62v10" transform="rotate(330 320 200)"/></g>
-<path d="M320 200 254 162M320 200 372 110" stroke="#fff" stroke-width="13" stroke-linecap="round"/>
-<circle cx="320" cy="200" r="13" fill="#ffc860"/>
-</svg>
