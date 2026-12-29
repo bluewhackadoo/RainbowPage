@@ -10,5 +10,6 @@
     { "route": "/comet_courier/*", "redirect": "/MoonVibePatrol/", "statusCode": 301 },
     { "route": "/psepulchre", "redirect": "/pgauntlet/", "statusCode": 301 },
     { "route": "/psepulchre/*", "redirect": "/pgauntlet/", "statusCode": 301 }
-  ]
+  ],
+  "responseOverrides": { "404": { "rewrite": "/404.html" } }
 }

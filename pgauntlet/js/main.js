@@ -48,8 +48,8 @@ function begin(newMode) {
    mode = newMode; net.stopScan(); busy = false; seen = null; keys.clear(); inp.fire = inp.dash = false; mouse.down = mouse.walk = false; view.snap(); $('menu').hidden = true; $('muteBtn').hidden = true; $('hud').hidden = false; $('menuBtn').hidden = false; $('pad').hidden = !touch; document.activeElement?.blur(); document.body.classList.toggle('playing', !touch); $('aim').style.setProperty('--c', G.HEROES[me].color); lockMouse(); history.replaceState(null, '', urlFor(hall));
    floorBanner();
 }
-if (/\/index\.html$/i.test(location.pathname)) history.replaceState(null, '', location.pathname.replace(/index\.html$/i, '') + location.search + location.hash);
-const cleanPath = () => location.pathname.replace(/index\.html$/i, '');
+if (location.pathname !== '/pgauntlet/') history.replaceState(null, '', '/pgauntlet/' + location.search + location.hash); // one address, however it was typed
+const cleanPath = () => '/pgauntlet/';
 const urlFor = h => { const q = new URLSearchParams(location.search); h >= 0 ? q.set('hall', h + 1) : q.delete('hall'); const s = q.toString(); return cleanPath() + (s ? '?' + s : ''); };
 async function joinHall(h, resume) {
    const run = session, d = await net.join(h, { hero: resume ? me : hero, name: myName(), resume }, resume ? 7000 : 15000);
