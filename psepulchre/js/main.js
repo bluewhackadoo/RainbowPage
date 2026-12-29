@@ -45,7 +45,7 @@ const net = new Net({
 // ---------- start, join, leave ----------
 const myName = () => cleanName($('name').value) || G.HEROES[hero].name;
 function begin(newMode) {
-   mode = newMode; net.stopScan(); busy = false; seen = null; keys.clear(); inp.fire = inp.dash = false; mouse.down = false; view.snap(); $('menu').hidden = true; $('hud').hidden = false; $('menuBtn').hidden = false; $('pad').hidden = !touch; document.activeElement?.blur(); history.replaceState(null, '', urlFor(hall));
+   mode = newMode; net.stopScan(); busy = false; seen = null; keys.clear(); inp.fire = inp.dash = false; mouse.down = false; view.snap(); $('menu').hidden = true; $('hud').hidden = false; $('menuBtn').hidden = false; $('pad').hidden = !touch; document.activeElement?.blur(); document.body.classList.toggle('playing', !touch); $('aim').style.setProperty('--c', G.HEROES[me].color); lockMouse(); history.replaceState(null, '', urlFor(hall));
    floorBanner();
 }
 const urlFor = h => { const q = new URLSearchParams(location.search); h >= 0 ? q.set('hall', h + 1) : q.delete('hall'); const s = q.toString(); return location.pathname + (s ? '?' + s : ''); };
@@ -103,7 +103,7 @@ async function migrate() {
 }
 function takeOver() { mode = 'host'; hostSlot = me; waiting = {}; S.ev = []; S.heroes.forEach((h, i) => { if (h && i !== me) waiting[i] = performance.now() + 9000; if (h) { h.specSeq = inp.spec; h.netSpec = undefined; h.fire = false; } }); toast('You are hosting now'); }
 function leave() {
-   session++; net.leave(); mode = 'menu'; me = -1; busy = false; $('pause').close(); $('hud').hidden = $('menuBtn').hidden = $('pad').hidden = true; $('menu').hidden = false; $('status').textContent = ''; document.body.classList.remove('bossy'); history.replaceState(null, '', urlFor(-1)); startDemo(); net.scan(); drawHalls();
+   session++; net.leave(); mode = 'menu'; me = -1; busy = false; document.body.classList.remove('playing'); $('aim').hidden = true; if (locked()) document.exitPointerLock(); $('pause').close(); $('hud').hidden = $('menuBtn').hidden = $('pad').hidden = true; $('menu').hidden = false; $('status').textContent = ''; document.body.classList.remove('bossy'); history.replaceState(null, '', urlFor(-1)); startDemo(); net.scan(); drawHalls();
 }
 function startDemo() { S = G.newGame(Q.has('seed') ? +Q.get('seed') : Math.floor(Math.random() * 1e6)); for (let i = 0; i < 4; i++) G.addHero(S, i, G.HEROES[i].name); demo = [{}, {}, {}, {}]; S.ev = []; view?.snap(); }
 
@@ -132,8 +132,13 @@ const KEY = { KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd', KeyA: 'l', Arr
 const playing = () => mode === 'host' || mode === 'client' || mode === 'moving';
 addEventListener('keydown', e => { if (!playing() || $('pause').open) return; if (e.code === 'Escape') { e.preventDefault(); openPause(); return; } const k = KEY[e.code]; if (!k || e.target.tagName === 'INPUT') return; e.preventDefault(); if (!e.repeat) { if (k === 'spec') inp.spec++; keys.add(k); } });
 addEventListener('keyup', e => keys.delete(KEY[e.code])); addEventListener('blur', () => { keys.clear(); mouse.down = false; });
-const cv = $('c'); addEventListener('mousemove', e => { if (!touch) { mouse.x = e.clientX; mouse.y = e.clientY; mouse.on = true; } });
-cv.addEventListener('mousedown', e => { if (!playing() || touch) return; if (e.button === 0) mouse.down = true; if (e.button === 2) inp.spec++; }); addEventListener('mouseup', () => mouse.down = false); addEventListener('contextmenu', e => { if (playing()) e.preventDefault(); });
+const cv = $('c'); const locked = () => document.pointerLockElement === cv;
+// Keep the mouse inside the game. The browser always frees it on Escape, which also opens the menu.
+// Browsers can refuse (no recent click, or too soon after Escape). The next click in the game then tries again.
+function lockMouse() { if (!touch && playing() && !locked() && cv.requestPointerLock) try { cv.requestPointerLock()?.catch?.(() => { }); } catch { } }
+document.addEventListener('pointerlockchange', () => { if (locked()) { if (!playing() || $('pause').open) document.exitPointerLock(); } else { mouse.down = false; if (playing()) openPause(); } });
+addEventListener('mousemove', e => { if (touch) return; mouse.on = true; if (locked()) { mouse.x = Math.max(0, Math.min(innerWidth, mouse.x + e.movementX)); mouse.y = Math.max(0, Math.min(innerHeight, mouse.y + e.movementY)); } else { mouse.x = e.clientX; mouse.y = e.clientY; } });
+cv.addEventListener('mousedown', e => { if (!playing() || touch) return; lockMouse(); if (e.button === 0) mouse.down = true; if (e.button === 2) inp.spec++; }); addEventListener('mouseup', () => mouse.down = false); addEventListener('contextmenu', e => { if (playing()) e.preventDefault(); });
 const stick = { id: null, x: 0, y: 0, ox: 0, oy: 0 }, sEl = $('stick'), press = {};
 const setStick = () => { const k = sEl.firstElementChild; k.style.setProperty('--x', stick.x * 40 + 'px'); k.style.setProperty('--y', stick.y * 40 + 'px'); };
 sEl.addEventListener('pointerdown', e => { stick.id = e.pointerId; sEl.setPointerCapture(e.pointerId); stick.ox = e.clientX; stick.oy = e.clientY; });
@@ -202,6 +207,7 @@ function drawHud() {
       text(k.x, !h ? 'Waiting for a player' : h.down ? 'Down' : h.relic >= 0 ? `${G.RELICS[h.relic]} ${Math.ceil(h.relicT)}s` : h.charge >= 100 ? `${d.special} ready` : `${h.score.toLocaleString()} pts`);
       const show = h && (i !== me || h.down); k.t.hidden = !show; if (show) { const p = view.project(h.x, h.y, 3.1), x = Math.max(60, Math.min(innerWidth - 60, p.x)), y = Math.max(120, Math.min(innerHeight - 130, p.y)); k.t.style.left = x + 'px'; k.t.style.top = y + 'px'; k.t.className = h.down ? 'sos' : ''; text(k.t, h.down ? (h.rev > .01 ? `Reviving ${Math.round(h.rev * 100)}%` : i === me ? 'Down' : `Help ${h.name}!`) : h.name); }
    });
+   const am = $('aim'); am.hidden = touch || !mouse.on || $('pause').open; am.style.transform = `translate(${mouse.x}px,${mouse.y}px)`; am.classList.toggle('down', mouse.down);
    $('bSpec').classList.toggle('ready', S.heroes[me]?.charge >= 100);
    $('bossbar').hidden = !boss; document.body.classList.toggle('bossy', !!boss); if (boss) $('bossbar').querySelector('i').style.transform = `scaleX(${Math.max(0, boss.hp / boss.max)})`;
    if (S.phase !== 'over' && $('banner').classList.contains('stay')) $('banner').classList.remove('stay');
@@ -227,11 +233,11 @@ function buildMenu(pics) {
    const mark = () => [...$('pick').children].forEach((b, i) => b.setAttribute('aria-pressed', i === hero)); mark();
    $('name').value = store.get('pseName') || ''; $('name').onkeydown = e => { if (e.key === 'Enter') $('play').click(); };
    const invite = +Q.get('hall') - 1; const ok = invite >= 0 && invite < HALLS.length; if (ok) $('play').textContent = `Join ${HALLS[invite]}`; $('play').onclick = () => { const first = $('play').textContent !== 'Play'; $('play').textContent = 'Play'; enter(first ? invite : undefined); };
-   $('keys').textContent = touch ? 'Left thumb moves. Right thumb attacks, and aims for you.' : 'Move: WASD or arrows. Attack: hold left click, or Space to auto-aim. Dash: Shift. Special: E or right click. Gamepads work too.';
+   $('keys').textContent = touch ? 'Left thumb moves. Right thumb attacks, and aims for you.' : 'Move: WASD or arrows. Attack: hold left click, or Space to auto-aim. Dash: Shift. Special: E or right click. Esc frees the mouse. Gamepads work too.';
 }
 const pauseUi = () => { $('sound').textContent = audio.muted ? 'Turn sound on' : 'Turn sound off'; const g = net.guests.size + (mode === 'client' ? 1 : 0); $('where').textContent = `${HALLS[hall]} hall. ` + (g ? 'The fight goes on while this is open.' : 'Paused.'); $('copy').textContent = 'Copy invite link'; };
-function openPause() { pauseUi(); $('pause').showModal(); }
-$('menuBtn').onclick = openPause; $('resume').onclick = () => $('pause').close(); $('sound').onclick = () => { audio.toggle(); pauseUi(); }; $('leave').onclick = leave;
+function openPause() { if ($('pause').open) return; pauseUi(); $('pause').showModal(); if (locked()) document.exitPointerLock(); }
+$('menuBtn').onclick = openPause; $('resume').onclick = () => { $('pause').close(); lockMouse(); }; $('sound').onclick = () => { audio.toggle(); pauseUi(); }; $('leave').onclick = leave;
 $('copy').onclick = async () => { const u = new URL(location.pathname, location.href); u.searchParams.set('hall', hall + 1); try { await navigator.clipboard.writeText(u.href); $('copy').textContent = 'Copied'; } catch { $('copy').textContent = u.href; } };
 addEventListener('pagehide', () => { if (mode !== 'menu') net.leave(); });
 

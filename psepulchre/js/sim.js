@@ -3,10 +3,10 @@
 
 export const CELL = 2;
 export const HEROES = [
-   { name: 'Gnash', role: 'Bell ringer', blurb: 'Slow and tough. Swings a bronze bell.', special: 'Toll', color: '#ff9a4d', hp: 150, speed: 7.2, rate: .46, dmg: 34 },
-   { name: 'Wren', role: 'Kite cutter', blurb: 'Fastest feet. Throws paired paper blades.', special: 'Gale', color: '#4fd8ff', hp: 90, speed: 9.4, rate: .2, dmg: 11 },
-   { name: 'Psalm', role: 'Organ singer', blurb: 'Sound rings pass through crowds. Heals.', special: 'Chorus', color: '#ff6fb1', hp: 100, speed: 7.8, rate: .5, dmg: 21 },
-   { name: 'Mnemo', role: 'Memory keeper', blurb: 'Shards that hunt. Can stop time.', special: 'Forget', color: '#b8f05a', hp: 95, speed: 8.2, rate: .32, dmg: 17 },
+   { name: 'Gnash', role: 'Tank, bell ringer', blurb: 'Slow and tough. Swings a bronze bell.', special: 'Toll', color: '#ff9a4d', hp: 150, speed: 7.2, rate: .46, dmg: 34 },
+   { name: 'Wren', role: 'Scout, kite cutter', blurb: 'Fastest feet. Throws paired paper blades.', special: 'Gale', color: '#4fd8ff', hp: 90, speed: 9.4, rate: .2, dmg: 11 },
+   { name: 'Psalm', role: 'Healer, organ singer', blurb: 'Sound rings pass through crowds. Heals.', special: 'Chorus', color: '#ff6fb1', hp: 100, speed: 7.8, rate: .5, dmg: 21 },
+   { name: 'Mnemo', role: 'Caster, memory keeper', blurb: 'Shards that hunt. Can stop time.', special: 'Forget', color: '#b8f05a', hp: 95, speed: 8.2, rate: .32, dmg: 17 },
 ];
 export const FOES = [
    { name: 'Urnling', hp: 22, speed: 3.5, r: .6, dmg: 8, score: 10 },
