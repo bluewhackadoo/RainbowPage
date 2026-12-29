@@ -5,7 +5,7 @@ const opts = () => ({ debug: 0, ...(CONFIG.broker || {}), ...(CONFIG.iceServers 
 const idOf = hall => PREFIX + hall;
 
 export class Net {
-   constructor(on) { this.on = on; this.halls = HALLS.map(() => ({ state: 'checking' })); this.guests = new Set(); this.probes = []; this.anon = null; this.hostPeer = null; }
+   constructor(on) { this.on = on; this.halls = Array.from({ length: HALLS }, () => ({ state: 'checking' })); this.guests = new Set(); this.probes = []; this.anon = null; this.hostPeer = null; }
 
    // A connection to the broker. Rejects with the PeerJS error type.
    open(id) {
@@ -28,7 +28,7 @@ export class Net {
       let p; try { p = await this.me(); } catch (e) { this.offline = true; this.halls.forEach(h => h.state = 'offline'); this.on.halls(); if (this.scanning) this.timer = setTimeout(() => this.scan(), 15000); return; }
       if (!this.scanning) return;
       this.offline = false;
-      HALLS.forEach((_, i) => { const h = this.halls[i]; if (h.state !== 'open' && !(h.state === 'linking' && performance.now() - h.at < 20000)) this.probe(p, i); });
+      this.halls.forEach((h, i) => { if (h.state !== 'open' && !(h.state === 'linking' && performance.now() - h.at < 20000)) this.probe(p, i); });
       clearTimeout(this.timer); this.timer = setTimeout(() => { if (this.scanning) this.scan(); }, 12000);
    }
    probe(p, i) {

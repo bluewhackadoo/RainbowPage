@@ -70,7 +70,7 @@ async function openDoors(h, tries = 0) {
       if (run !== session || mode !== 'host') return;
       if (why === 'unavailable-id') {
          if (tries === 0 && !S.xp) try { await joinHall(h); return; } catch { if (run !== session) return; }
-         if (tries < HALLS.length) return openDoors((h + 1) % HALLS.length, tries + 1);
+         if (tries < HALLS) return openDoors((h + 1) % HALLS, tries + 1);
       }
       toast('Playing solo. Multiplayer is unreachable, still trying.'); setTimeout(() => { if (run === session && mode === 'host' && !net.hostPeer) openDoors(h); }, 20000);
    }
@@ -92,7 +92,7 @@ async function enter(h) {
    // A slow connection can make a live hall look empty. Only one browser can hold a hall's name, so try to
    // take it first: if someone already has it, there is a game to join.
    let cut = false;
-   for (let k = 0; k < HALLS.length && !net.offline; k++, h = (h + 1) % HALLS.length) {
+   for (let k = 0; k < HALLS && !net.offline; k++, h = (h + 1) % HALLS) {
       say('Opening your game…'); let why = '';
       try { await net.claim(h); } catch (e) { why = e; }
       if (run !== session) { if (!why) net.hostPeer?.destroy(); return; }
@@ -114,7 +114,7 @@ async function migrate() {
       if (rank && k < rank) continue;
       try { await net.claim(hall); if (run !== session) return; takeOver(); return; } catch { }
    }
-   if (run === session) { takeOver(); openDoors((hall + 1) % HALLS.length, 1); }
+   if (run === session) { takeOver(); openDoors((hall + 1) % HALLS, 1); }
 }
 function takeOver() { mode = 'host'; hostSlot = me; waiting = {}; S.ev = []; S.heroes.forEach((h, i) => { if (h && i !== me) waiting[i] = performance.now() + 9000; if (h) { h.specSeq = inp.spec; h.netSpec = undefined; h.fire = false; } }); toast('You are hosting now'); }
 function leave() {
@@ -194,7 +194,7 @@ function logic(dt) {
    readInput(h); if (inp.dash && !h.dashCD && !h.down) audio.play('dash');
    if (mode === 'host') {
       const ins = []; ins[me] = inp;
-      for (const o of S.heroes) if (o && o.slot !== me) { G.glideHero(o, dt); if (o.wantSpec) { o.wantSpec = 0; const keep = { a: o.a, fire: o.fire, mx: 0, my: 0, dash: false, spec: o.specSeq + 1 }, x = o.x, y = o.y; ins[o.slot] = keep; o.hold = [x, y]; } }
+      for (const o of S.heroes) if (o && o.slot !== me) { G.glideHero(o, dt); if (o.wantSpec) { o.wantSpec = 0; const keep = { a: o.a, fire: o.fire, mx: 0, my: 0, dash: false, spec: o.specSeq + 1 }; ins[o.slot] = keep; } }
       for (const s in waiting) if (now > waiting[s]) { delete waiting[s]; G.dropHero(S, +s); }
       G.step(S, ins, dt); const ev = flush();
       pend.push(...ev); if ((sendT -= dt) <= 0) { sendT = .05; if (net.guests.size) net.broadcast({ ...G.packFast(S), hs: me }, pend, S.stVer, () => G.packSlow(S)); pend = []; }
@@ -256,7 +256,7 @@ function buildMenu(pics) {
    const d = new Date(VERSION), z = n => String(n).padStart(2, '0'); $('ver').textContent = `v${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`;
    const mark = () => [...$('pick').children].forEach((b, i) => b.setAttribute('aria-pressed', i === hero)); mark();
    $('name').value = store.get('pgaName') || ''; $('name').onkeydown = e => { if (e.key === 'Enter') $('play').click(); };
-   const invite = +Q.get('hall') - 1; const ok = invite >= 0 && invite < HALLS.length; if (ok) $('play').textContent = 'Join your friend'; $('play').onclick = () => { const first = $('play').textContent !== 'Play'; $('play').textContent = 'Play'; enter(first ? invite : undefined); };
+   const invite = +Q.get('hall') - 1; const ok = invite >= 0 && invite < HALLS; if (ok) $('play').textContent = 'Join your friend'; $('play').onclick = () => { const first = $('play').textContent !== 'Play'; $('play').textContent = 'Play'; enter(first ? invite : undefined); };
    $('keys').textContent = touch ? 'Left thumb moves. Right thumb attacks, and aims for you.' : 'Move: WASD, arrows, or hold right click. Attack: hold left click, or F to auto-aim. Dash: Space or Shift. Special: E or middle click. Esc frees the mouse. M mutes sound. Gamepads work too.';
 }
 const syncMute = () => { const b = $('muteBtn'); b.textContent = audio.muted ? 'Unmute' : 'Mute'; b.setAttribute('aria-pressed', audio.muted); b.title = (audio.muted ? 'Unmute' : 'Mute') + ' sound (M)'; };

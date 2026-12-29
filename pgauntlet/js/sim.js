@@ -546,7 +546,7 @@ const q = v => Math.round(v * 50), uq = v => v / 50, qa = v => Math.round(v * 10
 export function packFast(S) {
    const H = S.heroes.map(h => h ? [q(h.x), q(h.y), qa(h.a), Math.ceil(h.hp), h.max, Math.round(h.charge), (h.down ? 1 : 0) | (h.fire ? 2 : 0) | (h.inv > .4 ? 4 : 0) | (h.dashT > 0 ? 8 : 0), Math.round(h.rev * 100), h.relic, Math.ceil(h.relicT), h.kills, h.score] : 0);
    const F = [], B = [];
-   for (const f of S.foes) if (f.hp > 0) F.push(f.id, f.type, q(f.x), q(f.y), qa(f.a), Math.ceil(f.hp / f.max * 100), (f.hit > 0 ? 1 : 0) | f.mode << 1 | (f.stun > 0 ? 8 : 0));
+   for (const f of S.foes) if (f.hp > 0) F.push(f.id, f.type, q(f.x), q(f.y), qa(f.a), Math.ceil(f.hp / f.max * 100), (f.hit > 0 ? 1 : 0) | f.mode << 1 | (f.stun > 0 ? 8 : 0), Math.round(f.max));
    for (const s of S.shots) B.push(s.id, s.k, q(s.x), q(s.y), q(s.vx), q(s.vy), s.slot, Math.round(s.r * 100));
    return { fl: S.floor, sd: S.seed, H, F, B, z: S.braziers.map(b => Math.round(b.p * 100)), c: S.cracks.map(c => Math.max(0, Math.round(c.hp / c.max * 100))), g: [S.xp, S.score, S.embers, qa(S.freeze), qa(S.exitT), ['play', 'down', 'over'].indexOf(S.phase), qa(S.phaseT)] };
 }
@@ -570,10 +570,10 @@ export function applyFast(S, p, me) {
       h.hp = a[3]; h.max = a[4]; h.charge = a[5]; h.down = !!(a[6] & 1); h.inv = a[6] & 4 ? .5 : 0; h.rev = a[7] / 100; h.relic = a[8]; h.relicT = a[9]; h.kills = a[10]; h.score = a[11];
    });
    const old = new Map(S.foes.map(f => [f.id, f])); S.foes = [];
-   for (let i = 0; i < p.F.length; i += 7) {
+   for (let i = 0; i < p.F.length; i += 8) {
       const id = p.F[i], x = uq(p.F[i + 2]), y = uq(p.F[i + 3]); let f = old.get(id);
-      if (!f) f = { id, type: p.F[i + 1], x, y, a: p.F[i + 4] / 100, max: FOES[p.F[i + 1]].hp * (1 + (S.floor - 1) * .12), cd: 1, hit: 0, kx: 0, ky: 0, mt: 2, stun: 0, w: id % 7 };
-      f.tx = x; f.ty = y; f.ta = p.F[i + 4] / 100; f.hp = f.max * p.F[i + 5] / 100; f.hit = p.F[i + 6] & 1 ? .1 : 0; f.mode = p.F[i + 6] >> 1 & 3; f.stun = p.F[i + 6] & 8 ? .3 : 0;
+      if (!f) f = { id, type: p.F[i + 1], x, y, a: p.F[i + 4] / 100, max: p.F[i + 7], sweep: 1, cd: 1, hit: 0, kx: 0, ky: 0, mt: 2, stun: 0, w: id % 7 };
+      f.tx = f.lx = x; f.ty = f.ly = y; f.ta = p.F[i + 4] / 100; f.hp = f.max * p.F[i + 5] / 100; f.hit = p.F[i + 6] & 1 ? .1 : 0; f.mode = p.F[i + 6] >> 1 & 3; f.stun = p.F[i + 6] & 8 ? .3 : 0;
       S.foes.push(f); S.nextId = Math.max(S.nextId, id + 1);
    }
    const sh = new Map(S.shots.map(s => [s.id, s])); S.shots = [];
