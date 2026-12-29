@@ -67,6 +67,8 @@ function part(geo, color, { p = [0, 0, 0], r = [0, 0, 0], s = 1, g = 0 } = {}) {
    geo = geo.index ? geo.toNonIndexed() : geo.clone();
    for (const k of Object.keys(geo.attributes)) if (!['position', 'normal'].includes(k)) geo.deleteAttribute(k);
    geo.applyMatrix4(M.compose(V.set(...p), Q.setFromEuler(E.set(...r)), Array.isArray(s) ? SC.set(...s) : SC.setScalar(s)));
+   // A missing normal turns into an invalid pixel on the graphics card, so point any bad one up
+   const N = geo.attributes.normal; for (let i = 0; i < N.count; i++) if (!(Math.hypot(N.getX(i), N.getY(i), N.getZ(i)) > .01)) N.setXYZ(i, 0, 1, 0);
    const n = geo.attributes.position.count, c = new T.Color(color), col = new Float32Array(n * 3), gl = new Float32Array(n).fill(g);
    for (let i = 0; i < n; i++) c.toArray(col, i * 3);
    geo.setAttribute('color', new T.BufferAttribute(col, 3)); geo.setAttribute('aGlow', new T.BufferAttribute(gl, 1));
@@ -79,7 +81,7 @@ function glowMat(opts = {}) {
    const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: .15, ...opts });
    m.onBeforeCompile = s => {
       s.vertexShader = 'attribute float aGlow; varying float vGlow;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;');
-      s.fragmentShader = 'varying float vGlow;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vGlow; float rim = pow(1. - abs(dot(normalize(vNormal), normalize(vViewPosition))), 3.); totalEmissiveRadiance += vColor.rgb * rim * .55;');
+      s.fragmentShader = 'varying float vGlow;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vGlow; float rim = pow(clamp(1. - abs(dot(normalize(vNormal + 1e-5), normalize(vViewPosition))), 0., 1.), 3.); totalEmissiveRadiance += vColor.rgb * rim * .55;');
    };
    return m;
 }
@@ -221,7 +223,9 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
 
    // Post: bloom, then tone map, then a light grade with vignette
    const rt = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: low || touch ? 0 : 4 }), comp = new EffectComposer(gl, rt); comp.addPass(new RenderPass(scene, cam));
-   const bloom = new UnrealBloomPass(new T.Vector2(4, 4), .5, .5, 1); if (!low) comp.addPass(bloom); comp.addPass(new OutputPass());
+   const bloom = new UnrealBloomPass(new T.Vector2(4, 4), .5, .5, 1); // Never let one invalid pixel spread through the blur as a black square
+   const hp = bloom.materialHighPassFilter, before = hp.fragmentShader; hp.fragmentShader = before.replace(/vec4 texel = (texture2D\([^;]*\));/, 'vec4 texel = $1; if (any(isnan(texel)) || any(isinf(texel))) texel = vec4(0.); texel = clamp(texel, 0., 200.);'); if (hp.fragmentShader === before) console.warn('bloom guard not applied');
+   if (!low) comp.addPass(bloom); comp.addPass(new OutputPass());
    const grade = new ShaderPass({ uniforms: { tDiffuse: { value: null }, hurt: { value: 0 }, dark: { value: 0 }, cold: { value: 0 }, t: { value: 0 } }, vertexShader: 'varying vec2 u; void main(){u=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u; uniform sampler2D tDiffuse; uniform float hurt,dark,cold,t; void main(){ vec2 d=u-.5; float r=dot(d,d); vec2 o=d*r*(.006+hurt*.012+cold*.012); vec3 c=vec3(texture2D(tDiffuse,u-o).r,texture2D(tDiffuse,u).g,texture2D(tDiffuse,u+o).b); float l=dot(c,vec3(.3,.6,.1)); c=mix(c,vec3(l)*vec3(.8,1.08,.75),cold*.7); c=mix(c,c*vec3(1.05,1.,.94)+vec3(.0,.004,.012),.8); c*=1.-r*1.15; c+=vec3(.6,.02,.06)*hurt*r*r*2.6; c+=(fract(sin(dot(u+t,vec2(12.9,78.2)))*43758.5)-.5)*.018; gl_FragColor=vec4(c*(1.-dark),1.); }' }); comp.addPass(grade);
 
    let S0 = null, floor0 = -1, seed0 = -1, W = WINGS[0], shake = 0, hurt = 0, scale = 1, time = 0, slow = 0, frames = 0, fsum = 0;
@@ -249,6 +253,15 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
       const mk = (geo, mat, count, cast = true) => { const o = new T.InstancedMesh(geo, mat, count); o.castShadow = cast; o.receiveShadow = true; o.frustumCulled = false; level.add(o); return o; };
       const wg = new T.BoxGeometry(CELL * .985, 1, CELL * .985), wc = new Float32Array(72).fill(1); for (let i = 24; i < 36; i++) wc[i] = .42; // dark wall tops, so the walkable floor stands out
       wg.setAttribute('color', new T.BufferAttribute(wc, 3)); const wm = mk(wg, matWall, walls.length); walls.forEach(([x, y, h, r], i) => { wm.setMatrixAt(i, M.compose(V.set((x + .5) * CELL, h / 2, (y + .5) * CELL), Q.setFromEuler(E.set(0, r * Math.PI / 2, 0)), SC.set(1, h, 1))); const k = .8 + R() * .3; wm.setColorAt(i, COL.setRGB(k, k, k)); });
+      // Solid rock everywhere else, well past the map edge, so the view never runs out into empty black
+      const RP = [], RN = [], RU = [], RC = [], RI = [], pad = 22, done = new Set(walls.map(w => w[1] * 999 + w[0]));
+      for (let y = -pad; y < n + pad; y++) for (let x = -pad; x < n + pad; x++) {
+         if (x >= 0 && y >= 0 && x < n && y < n && (m.t[y * n + x] || done.has(y * 999 + x))) continue;
+         const b = RP.length / 3, k = .34 + R() * .1, turn = Math.floor(R() * 4), uv = [[0, 0], [1, 0], [1, 1], [0, 1]];
+         [[0, 0], [1, 0], [1, 1], [0, 1]].forEach(([i, j], q) => { RP.push((x + i) * CELL, 2.3, (y + j) * CELL); RN.push(0, 1, 0); RU.push(...uv[(q + turn) % 4]); RC.push(k, k, k); }); RI.push(b, b + 2, b + 1, b, b + 3, b + 2);
+      }
+      const rg = new T.BufferGeometry(); for (const [k, a, d] of [['position', RP, 3], ['normal', RN, 3], ['uv', RU, 2], ['color', RC, 3]]) rg.setAttribute(k, new T.Float32BufferAttribute(a, d)); rg.setIndex(RI);
+      const rock2 = new T.Mesh(rg, matWall); rock2.receiveShadow = true; level.add(rock2);
       if (trims.length) { const tm = mk(new T.BoxGeometry(1, .05, .05), matTrim, trims.length, false); tm.receiveShadow = false; trims.forEach(([x, y, i, j, h], k) => tm.setMatrixAt(k, M.compose(V.set((x + .5 + i * .49) * CELL, h, (y + .5 + j * .49) * CELL), Q.setFromEuler(E.set(0, i ? Math.PI / 2 : 0, 0)), SC.set(CELL * .985, 1, 1)))); }
       if (pillars.length) { const pm = mk(new T.LatheGeometry([[1, 0], [1, .3], [.72, .45], [.62, 1.4], [.7, 2.6], [.95, 2.8], [.95, 3.1], [0, 3.1]].map(p => new T.Vector2(...p)), 8), matW, pillars.length), pt = mk(torus(.68, .05), matTrim, pillars.length, false); pillars.forEach(([x, y], i) => { V.set((x + .5) * CELL, 0, (y + .5) * CELL); pm.setMatrixAt(i, M.makeTranslation(V)); pt.setMatrixAt(i, M.compose(V.setY(1.95), Q.setFromEuler(E.set(Math.PI / 2, 0, 0)), SC.setScalar(1))); }); }
       // Braziers
@@ -256,7 +269,7 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
       // Way down: nested rings that sink and glow when it opens
       exitG = new T.Group(); exitG.position.set(S.exit.x, 0, S.exit.y); exitG.rings = [];
       for (let i = 0; i < 5; i++) { const r = new T.Mesh(new T.CylinderGeometry(2.9 - i * .52, 2.9 - i * .52, .16, 40), matW.clone()); r.material.color.set(W.wall).multiplyScalar(.8 - i * .1); r.position.y = .02 + i * .035; r.receiveShadow = true; const e = new T.Mesh(torus(2.9 - i * .52, .035, TAU, 48), matTrim); e.rotation.x = Math.PI / 2; e.position.y = .08; r.add(e); exitG.add(r); exitG.rings.push(r); }
-      exitG.beam = new T.Mesh(new T.CylinderGeometry(2.1, 2.7, 14, 40, 1, true), new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, uniforms: { c: { value: new T.Color(W.glow) }, t: { value: 0 }, k: { value: 0 } }, vertexShader: 'varying vec2 u; void main(){u=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u; uniform vec3 c; uniform float t,k; void main(){ float s=.55+.45*sin(u.x*62.8+t*2.)*sin(u.x*25.1-t); gl_FragColor=vec4(c*pow(1.-u.y,2.4)*s*k*.75,1.); }' })); exitG.beam.position.y = 7; exitG.add(exitG.beam); level.add(exitG);
+      exitG.beam = new T.Mesh(new T.CylinderGeometry(2.1, 2.7, 14, 40, 1, true), new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, uniforms: { c: { value: new T.Color(W.glow) }, t: { value: 0 }, k: { value: 0 } }, vertexShader: 'varying vec2 u; void main(){u=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u; uniform vec3 c; uniform float t,k; void main(){ float s=.55+.45*sin(u.x*62.8+t*2.)*sin(u.x*25.1-t); gl_FragColor=vec4(c*pow(clamp(1.-u.y,0.,1.),2.4)*s*k*.75,1.); }' })); exitG.beam.position.y = 7; exitG.add(exitG.beam); level.add(exitG);
    }
    const put = (m, x, y, z, ry, s, col, rx = 0, rz = 0, sy = s) => { if (m.count >= m.instanceMatrix.count) return; m.setMatrixAt(m.count, M.compose(V.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz, 'YXZ')), SC.set(s, sy, s))); m.setColorAt(m.count, col); m.count++; };
 
