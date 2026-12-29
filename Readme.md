@@ -1,1 +1,3 @@
-#HTML Empty Site template [![Deploy to Azure](http://azuredeploy.net/deploybutton.png)](https://azuredeploy.net/)
+# y0h.co
+
+Static site with games and small projects. To add one, see [UPDATING.md](UPDATING.md).

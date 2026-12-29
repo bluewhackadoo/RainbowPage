@@ -1,39 +1,74 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 
 <head>
-   <meta http-equiv="content-type" content="text/html; charset=UTF-8">
-   <title>HiYallDoin BBQ - Synthwave Sunset</title>
-   <meta http-equiv="content-type" content="text/html; charset=UTF-8">
+   <meta charset="UTF-8">
+   <title>HiYallDoin BBQ</title>
    <meta name="robots" content="noindex, nofollow">
    <meta name="googlebot" content="noindex, nofollow">
    <meta name="viewport" content="width=device-width, initial-scale=1">
+   <meta name="theme-color" content="#1c0b2e">
 
+   <link rel="preload" href="fonts/shrikhand.woff2" as="font" type="font/woff2" crossorigin>
+   <link rel="stylesheet" href="css/styles.css">
 
-   <script type="text/javascript" src="/js/lib/dummy.js"></script>
-   <script type="text/javascript" src="js/shader.js"></script>
-   <script type="text/javascript" src="js/audio.js"></script>
-
-   <link rel="stylesheet" type="text/css" href="css/styles.css">
-
+   <script src="js/shader.js"></script>
+   <script src="js/audio.js"></script>
 </head>
 
 <body>
-   <div class="page">
-      <div class="background">
-         <canvas id="shaderCanvas"></canvas>
-      </div>
-      <!-- centered text -->
-
-
-      <div class="headerlinksevenlyspaced" >
-         <h1>HiYallDoin BBQ</h1><a href="https://tradeclock.fyi">TradeClock.fyi</a><a href="comet-courier/index.html">Comet Courier</a><a href="MoonPatrol2/index.html">Moon Game 2</a><a href="moongame.html">Moon Game</a><a href="rainbow.html">Rainbow</a><a href="onoff/index.html">OnOff Game</a>
-
+   <div class="background" aria-hidden="true">
+      <canvas id="shaderCanvas"></canvas>
    </div>
-   
-   <!-- Music control button -->
-   <button id="musicToggle" class="music-control">⏵</button>
 
+   <div class="page">
+      <header>
+         <h1>HiYallDoin BBQ</h1>
+      </header>
+
+      <!-- Adding a project? Read UPDATING.md. One <a class="tile"> per project, newest first. -->
+      <main class="tiles">
+
+         <a class="tile" href="comet-courier/index.html">
+            <img src="img/tiles/comet-courier.jpg" width="640" height="400" alt="">
+            <h2>Comet Courier</h2>
+            <p>Haul a captured star across five strange worlds.</p>
+         </a>
+
+         <a class="tile" href="https://tradeclock.fyi">
+            <img src="img/tiles/tradeclock.svg" width="640" height="400" alt="">
+            <h2>TradeClock</h2>
+            <p>Visit tradeclock.fyi</p>
+         </a>
+
+         <a class="tile" href="MoonPatrol2/index.html">
+            <img src="img/tiles/moonpatrol2.jpg" width="640" height="400" alt="">
+            <h2>Moon Game 2</h2>
+            <p>Pixel-art moon buggy. Jump craters, shoot back.</p>
+         </a>
+
+         <a class="tile" href="onoff/index.html">
+            <img src="img/tiles/onoff.jpg" width="640" height="400" alt="">
+            <h2>OnOff</h2>
+            <p>Flip between two dimensions in 25 tricky levels.</p>
+         </a>
+
+         <a class="tile" href="moongame.html">
+            <img src="img/tiles/moongame.jpg" width="640" height="400" alt="">
+            <h2>Moon Game</h2>
+            <p>The original buggy, before the sequel.</p>
+         </a>
+
+         <a class="tile" href="rainbow.html">
+            <img src="img/tiles/rainbow.jpg" width="640" height="400" alt="">
+            <h2>Rainbow</h2>
+            <p>It’s a rainbow. That’s the whole thing.</p>
+         </a>
+
+      </main>
+   </div>
+
+   <button id="musicToggle" class="music-control" aria-label="Play or pause music">⏵</button>
 </body>
 
 </html>
