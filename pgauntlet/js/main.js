@@ -45,10 +45,12 @@ const net = new Net({
 // ---------- start, join, leave ----------
 const myName = () => cleanName($('name').value) || G.HEROES[hero].name;
 function begin(newMode) {
-   mode = newMode; net.stopScan(); busy = false; seen = null; keys.clear(); inp.fire = inp.dash = false; mouse.down = mouse.walk = false; view.snap(); $('menu').hidden = true; $('hud').hidden = false; $('menuBtn').hidden = false; $('pad').hidden = !touch; document.activeElement?.blur(); document.body.classList.toggle('playing', !touch); $('aim').style.setProperty('--c', G.HEROES[me].color); lockMouse(); history.replaceState(null, '', urlFor(hall));
+   mode = newMode; net.stopScan(); busy = false; seen = null; keys.clear(); inp.fire = inp.dash = false; mouse.down = mouse.walk = false; view.snap(); $('menu').hidden = true; $('muteBtn').hidden = true; $('hud').hidden = false; $('menuBtn').hidden = false; $('pad').hidden = !touch; document.activeElement?.blur(); document.body.classList.toggle('playing', !touch); $('aim').style.setProperty('--c', G.HEROES[me].color); lockMouse(); history.replaceState(null, '', urlFor(hall));
    floorBanner();
 }
-const urlFor = h => { const q = new URLSearchParams(location.search); h >= 0 ? q.set('hall', h + 1) : q.delete('hall'); const s = q.toString(); return location.pathname + (s ? '?' + s : ''); };
+if (/\/index\.html$/i.test(location.pathname)) history.replaceState(null, '', location.pathname.replace(/index\.html$/i, '') + location.search + location.hash);
+const cleanPath = () => location.pathname.replace(/index\.html$/i, '');
+const urlFor = h => { const q = new URLSearchParams(location.search); h >= 0 ? q.set('hall', h + 1) : q.delete('hall'); const s = q.toString(); return cleanPath() + (s ? '?' + s : ''); };
 async function joinHall(h, resume) {
    const run = session, d = await net.join(h, { hero: resume ? me : hero, name: myName(), resume }, resume ? 7000 : 15000);
    if (run !== session) { net.host?.close(); throw 'left'; }
@@ -116,9 +118,11 @@ async function migrate() {
 }
 function takeOver() { mode = 'host'; hostSlot = me; waiting = {}; S.ev = []; S.heroes.forEach((h, i) => { if (h && i !== me) waiting[i] = performance.now() + 9000; if (h) { h.specSeq = inp.spec; h.netSpec = undefined; h.fire = false; } }); toast('You are hosting now'); }
 function leave() {
-   session++; net.leave(); mode = 'menu'; me = -1; busy = false; document.body.classList.remove('playing'); $('aim').hidden = true; if (locked()) document.exitPointerLock(); $('pause').close(); $('hud').hidden = $('menuBtn').hidden = $('pad').hidden = true; $('menu').hidden = false; $('status').textContent = ''; document.body.classList.remove('bossy'); history.replaceState(null, '', urlFor(-1)); startDemo(); net.scan(); drawHalls();
+   session++; net.leave(); mode = 'menu'; me = -1; busy = false; document.body.classList.remove('playing'); $('aim').hidden = true; if (locked()) document.exitPointerLock(); $('pause').close(); $('hud').hidden = $('menuBtn').hidden = $('pad').hidden = true; $('menu').hidden = false; pauseUi(); $('status').textContent = ''; document.body.classList.remove('bossy'); history.replaceState(null, '', urlFor(-1)); startDemo(); net.scan(); drawHalls();
 }
-function startDemo() { S = G.newGame(Q.has('seed') ? +Q.get('seed') : Math.floor(Math.random() * 1e6)); for (let i = 0; i < 4; i++) G.addHero(S, i, G.HEROES[i].name); demo = [{}, {}, {}, {}]; S.ev = []; view?.snap(); }
+// The demo party joins on one spot, so fan the four heroes out around the start, each on open floor.
+function spreadDemo() { const m = S.map.start; for (let i = 0; i < 4; i++) { const h = S.heroes[i]; if (!h) continue; const a = i * Math.PI / 2 + Math.PI / 4; for (const rad of [3.4, 2.8, 2.2, 1.6]) { const x = m.x + Math.cos(a) * rad, y = m.y + Math.sin(a) * rad; if (!G.solid(S.map, x, y) && !G.solid(S.map, x + .6, y) && !G.solid(S.map, x - .6, y) && !G.solid(S.map, x, y + .6) && !G.solid(S.map, x, y - .6)) { h.x = x; h.y = y; break; } } } }
+function startDemo() { S = G.newGame(Q.has('seed') ? +Q.get('seed') : Math.floor(Math.random() * 1e6)); for (let i = 0; i < 4; i++) G.addHero(S, i, G.HEROES[i].name); spreadDemo(); demo = [{}, {}, {}, {}]; S.ev = []; view?.snap(); }
 
 // ---------- things that happen ----------
 const BIG = 'cbozgdresy';
@@ -143,6 +147,8 @@ function nextToast() { const el = $('toast'); if (!toasts.length) return; el.tex
 // ---------- input ----------
 const KEY = { KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r', Space: 'fire', ShiftLeft: 'dash', ShiftRight: 'dash', KeyE: 'spec', KeyQ: 'spec' };
 const playing = () => mode === 'host' || mode === 'client' || mode === 'moving';
+// M toggles mute on the home screen and in the game, but never while typing a name.
+addEventListener('keydown', e => { if (e.code !== 'KeyM' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return; const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return; e.preventDefault(); toggleMute(); });
 addEventListener('keydown', e => { if (!playing() || $('pause').open) return; if (e.code === 'Escape') { e.preventDefault(); openPause(); return; } const k = KEY[e.code]; if (!k || e.target.tagName === 'INPUT') return; e.preventDefault(); if (!e.repeat) { if (k === 'spec') inp.spec++; keys.add(k); } });
 addEventListener('keyup', e => keys.delete(KEY[e.code])); addEventListener('blur', () => { keys.clear(); mouse.down = mouse.walk = false; });
 const cv = $('c'); const locked = () => document.pointerLockElement === cv;
@@ -177,7 +183,9 @@ function readInput(h) {
 let sendT = 0, infoT = 0;
 function logic(dt) {
    const now = performance.now();
-   if (mode === 'menu') { if (document.hidden) return; const ins = S.heroes.map((h, i) => h && G.autopilot(S, h, demo[i])); for (const h of S.heroes) if (h) h.hp = Math.max(h.hp, h.max * .4); G.step(S, ins, dt); flush(); return; }
+   if (mode === 'menu') { if (document.hidden) return; const ins = S.heroes.map((h, i) => h && G.autopilot(S, h, demo[i]));
+      // Push demo heroes apart so they never pile up on the same spot
+      for (const h of S.heroes) { if (!h || !ins[h.slot]) continue; for (const o of S.heroes) { if (!o || o === h) continue; const dx = h.x - o.x, dy = h.y - o.y, d = Math.hypot(dx, dy); if (d < 3 && d > 1e-3) { const k = (3 - d) / 3 * 1.8; ins[h.slot].mx += dx / d * k; ins[h.slot].my += dy / d * k; } else if (d <= 1e-3) { ins[h.slot].mx += Math.cos(h.slot * 1.57); ins[h.slot].my += Math.sin(h.slot * 1.57); } } } for (const h of S.heroes) if (h) h.hp = Math.max(h.hp, h.max * .4); G.step(S, ins, dt); flush(); return; }
    const h = S.heroes[me]; if (!h) return;
    const solo = mode === 'host' && !net.guests.size && !Object.keys(waiting).length;
    if (solo && ($('pause').open || document.hidden)) { if ((infoT -= dt) < 0) { infoT = 2; net.announce(); } return; }
@@ -249,18 +257,20 @@ function buildMenu(pics) {
    const mark = () => [...$('pick').children].forEach((b, i) => b.setAttribute('aria-pressed', i === hero)); mark();
    $('name').value = store.get('pgaName') || ''; $('name').onkeydown = e => { if (e.key === 'Enter') $('play').click(); };
    const invite = +Q.get('hall') - 1; const ok = invite >= 0 && invite < HALLS.length; if (ok) $('play').textContent = `Join ${HALLS[invite]}`; $('play').onclick = () => { const first = $('play').textContent !== 'Play'; $('play').textContent = 'Play'; enter(first ? invite : undefined); };
-   $('keys').textContent = touch ? 'Left thumb moves. Right thumb attacks, and aims for you.' : 'Move: WASD, arrows, or hold right click. Attack: hold left click, or Space to auto-aim. Dash: Shift. Special: E or middle click. Esc frees the mouse. Gamepads work too.';
+   $('keys').textContent = touch ? 'Left thumb moves. Right thumb attacks, and aims for you.' : 'Move: WASD, arrows, or hold right click. Attack: hold left click, or Space to auto-aim. Dash: Shift. Special: E or middle click. Esc frees the mouse. M mutes sound. Gamepads work too.';
 }
-const pauseUi = () => { $('sound').textContent = audio.muted ? 'Turn sound on' : 'Turn sound off'; const g = net.guests.size + (mode === 'client' ? 1 : 0); $('where').textContent = `${HALLS[hall]} hall. ` + (g ? 'The fight goes on while this is open.' : 'Paused.'); $('copy').textContent = 'Copy invite link'; };
+const syncMute = () => { const b = $('muteBtn'); b.textContent = audio.muted ? 'Unmute' : 'Mute'; b.setAttribute('aria-pressed', audio.muted); b.title = (audio.muted ? 'Unmute' : 'Mute') + ' sound (M)'; };
+const toggleMute = () => { audio.start(); audio.toggle(); pauseUi(); };
+const pauseUi = () => { $('sound').textContent = audio.muted ? 'Turn sound on' : 'Turn sound off'; syncMute(); $('muteBtn').hidden = mode !== 'menu'; const g = net.guests.size + (mode === 'client' ? 1 : 0); $('where').textContent = `${HALLS[hall]} hall. ` + (g ? 'The fight goes on while this is open.' : 'Paused.'); $('copy').textContent = 'Copy invite link'; };
 function openPause() { if ($('pause').open) return; mouse.down = mouse.walk = false; pauseUi(); $('pause').showModal(); if (locked()) document.exitPointerLock(); }
-$('menuBtn').onclick = openPause; $('resume').onclick = () => { $('pause').close(); lockMouse(); }; $('sound').onclick = () => { audio.toggle(); pauseUi(); }; $('leave').onclick = leave;
-$('copy').onclick = async () => { const u = new URL(location.pathname, location.href); u.searchParams.set('hall', hall + 1); try { await navigator.clipboard.writeText(u.href); $('copy').textContent = 'Copied'; } catch { $('copy').textContent = u.href; } };
+$('menuBtn').onclick = openPause; $('resume').onclick = () => { $('pause').close(); lockMouse(); }; $('sound').onclick = () => { audio.toggle(); pauseUi(); }; $('muteBtn').onclick = toggleMute; $('leave').onclick = leave;
+$('copy').onclick = async () => { const u = new URL(cleanPath(), location.href); u.searchParams.set('hall', hall + 1); try { await navigator.clipboard.writeText(u.href); $('copy').textContent = 'Copied'; } catch { $('copy').textContent = u.href; } };
 addEventListener('pagehide', () => { if (mode !== 'menu') net.leave(); });
 
 try {
    startDemo(); await new Promise(r => setTimeout(r, 30));
    view = createRenderer($('c'), { low: Q.get('q') === '0', touch });
-   buildMenu(view.portraits()); $('menu').hidden = false; drawHalls(); net.scan(); prev = prevL = performance.now(); requestAnimationFrame(frame); $('load').remove();
+   buildMenu(view.portraits()); pauseUi(); $('menu').hidden = false; drawHalls(); net.scan(); prev = prevL = performance.now(); requestAnimationFrame(frame); $('load').remove();
 } catch (e) { console.error(e); $('load').textContent = 'This game needs WebGL, and your browser could not start it. Try updating it or turning on hardware acceleration.'; }
 // Local testing hook
 if (['localhost', '127.0.0.1'].includes(location.hostname)) window.dbg = { G, net, inp, get S() { return S; }, get mode() { return mode; }, get me() { return me; }, get view() { return view; } };

@@ -1,10 +1,14 @@
 {
   "routes": [
+    { "route": "/pgauntlet/index.html", "redirect": "/pgauntlet/", "statusCode": 301 },
+    { "route": "/MoonVibePatrol/index.html", "redirect": "/MoonVibePatrol/", "statusCode": 301 },
+    { "route": "/pnightfall", "redirect": "/pgauntlet/", "statusCode": 301 },
+    { "route": "/pnightfall/*", "redirect": "/pgauntlet/", "statusCode": 301 },
     { "route": "/comet-courier", "redirect": "/MoonVibePatrol/", "statusCode": 301 },
     { "route": "/comet-courier/*", "redirect": "/MoonVibePatrol/", "statusCode": 301 },
     { "route": "/comet_courier", "redirect": "/MoonVibePatrol/", "statusCode": 301 },
     { "route": "/comet_courier/*", "redirect": "/MoonVibePatrol/", "statusCode": 301 },
-    { "route": "/psepulchre", "redirect": "/pnightfall/", "statusCode": 301 },
-    { "route": "/psepulchre/*", "redirect": "/pnightfall/", "statusCode": 301 }
+    { "route": "/psepulchre", "redirect": "/pgauntlet/", "statusCode": 301 },
+    { "route": "/psepulchre/*", "redirect": "/pgauntlet/", "statusCode": 301 }
   ]
 }
