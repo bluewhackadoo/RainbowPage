@@ -37,7 +37,7 @@ const net = new Net({
    fromHost(d) {
       if (mode !== 'client' || d.t !== 's') return;
       hostSlot = d.hs; G.applyFast(S, d, me); if (d.st) G.applySlow(S, d.st);
-      for (const e of d.ev || []) if (!(e[0] === 'f' && e[3] === me)) happen(e);
+      for (const e of d.ev || []) if (e[0] === 'f' && e[3] === me) mySide = e[5]; else happen(e);
    },
    hostLost: () => migrate(),
 });
@@ -125,6 +125,7 @@ function spreadDemo() { const m = S.map.start; for (let i = 0; i < 4; i++) { con
 function startDemo() { S = G.newGame(Q.has('seed') ? +Q.get('seed') : Math.floor(Math.random() * 1e6)); for (let i = 0; i < 4; i++) G.addHero(S, i, G.HEROES[i].name); spreadDemo(); demo = [{}, {}, {}, {}]; S.ev = []; view?.snap(); }
 
 // ---------- things that happen ----------
+let mySide = -1; // which way my axe goes next, kept in step with the host
 const BIG = 'cbozgdresy';
 function happen(e) {
    const [k, x, y, a, b] = e, h = S.heroes[me]; view.event(e, S, me); if (mode === 'menu') return;
@@ -148,7 +149,7 @@ function nextToast() { const el = $('toast'); if (!toasts.length) return; el.tex
 const KEY = { KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r', Space: 'fire', ShiftLeft: 'dash', ShiftRight: 'dash', KeyE: 'spec', KeyQ: 'spec' };
 const playing = () => mode === 'host' || mode === 'client' || mode === 'moving';
 // M toggles mute on the home screen and in the game, but never while typing a name.
-addEventListener('keydown', e => { if (e.code !== 'KeyM' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return; const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return; e.preventDefault(); toggleMute(); });
+addEventListener('keydown', e => { if (e.code !== 'KeyM' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return; const t = e.target; if (t && (t.tagName === 'INPUT' && t.type !== 'range' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return; e.preventDefault(); toggleMute(); });
 addEventListener('keydown', e => { if (!playing() || $('pause').open) return; if (e.code === 'Escape') { e.preventDefault(); openPause(); return; } const k = KEY[e.code]; if (!k || e.target.tagName === 'INPUT') return; e.preventDefault(); if (!e.repeat) { if (k === 'spec') inp.spec++; keys.add(k); } });
 addEventListener('keyup', e => keys.delete(KEY[e.code])); addEventListener('blur', () => { keys.clear(); mouse.down = mouse.walk = false; });
 const cv = $('c'); const locked = () => document.pointerLockElement === cv;
@@ -200,7 +201,7 @@ function logic(dt) {
    } else {
       h.a = inp.a; h.fire = inp.fire; if (S.phase === 'play') G.moveHero(S, h, inp, dt);
       // Show your own swing right away, the host decides what it hits
-      if ((myCd -= dt) <= 0 && inp.fire && !h.down && S.phase === 'play') { myCd = G.HEROES[me].rate * (h.relic === 1 ? .75 : 1); happen(['f', h.x, h.y, me, h.a]); }
+      if ((myCd -= dt) <= 0 && inp.fire && !h.down && S.phase === 'play') { myCd = G.HEROES[me].rate * (h.relic === 1 ? .75 : 1); happen(['f', h.x, h.y, me, h.a, mySide = -mySide]); }
       G.glide(S, me, dt);
       if (mode === 'client') { if ((sendT -= dt) <= 0) { sendT = .033; net.toHost({ t: 'i', f: S.floor, sd: S.seed, x: +h.x.toFixed(2), y: +h.y.toFixed(2), a: +h.a.toFixed(2), b: (inp.fire ? 1 : 0) | (h.dashT > 0 ? 2 : 0), s: inp.spec }); } if (now - net.heard > 5000 && net.host) net.lost(net.host); }
    }
@@ -228,7 +229,7 @@ function drawHud() {
       const h = S.heroes[i], d = G.HEROES[i]; k.c.className = 'card' + (h ? '' : ' off') + (i === me ? ' me' : '') + (h && h.charge >= 100 ? ' ready' : '') + (h && h.hp / h.max < .3 ? ' low' : '');
       text(k.n, h ? h.name : d.name); text(k.e, h ? 'Lv ' + lvl : 'Open'); k.hp.style.transform = `scaleX(${h ? Math.max(0, h.hp / h.max) : 0})`; k.sp.style.transform = `scaleX(${h ? h.charge / 100 : 0})`;
       text(k.x, !h ? 'Waiting for a player' : h.down ? 'Down' : h.relic >= 0 ? `${G.RELICS[h.relic]} ${Math.ceil(h.relicT)}s` : h.charge >= 100 ? `${d.special} ready` : `${h.score.toLocaleString()} pts`);
-      const show = h && (i !== me || h.down); k.t.hidden = !show; if (show) { const p = view.project(h.x, h.y, 3.1), x = Math.max(60, Math.min(innerWidth - 60, p.x)), y = Math.max(120, Math.min(innerHeight - 130, p.y)); k.t.style.left = x + 'px'; k.t.style.top = y + 'px'; k.t.className = h.down ? 'sos' : ''; text(k.t, h.down ? (h.rev > .01 ? `Reviving ${Math.round(h.rev * 100)}%` : i === me ? 'Down' : `Help ${h.name}!`) : h.name); }
+      const show = h && (i !== me || h.down); k.t.hidden = !show; if (show) { const p = view.project(h.x, h.y, 3.8), x = Math.max(60, Math.min(innerWidth - 60, p.x)), y = Math.max(120, Math.min(innerHeight - 130, p.y)); k.t.style.left = x + 'px'; k.t.style.top = y + 'px'; k.t.className = h.down ? 'sos' : ''; text(k.t, h.down ? (h.rev > .01 ? `Reviving ${Math.round(h.rev * 100)}%` : i === me ? 'Down' : `Help ${h.name}!`) : h.name); }
    });
    const am = $('aim'); am.hidden = touch || !mouse.on || $('pause').open; am.style.transform = `translate(${mouse.x}px,${mouse.y}px)`; am.classList.toggle('down', mouse.down);
    $('bSpec').classList.toggle('ready', S.heroes[me]?.charge >= 100);
@@ -260,6 +261,7 @@ function buildMenu(pics) {
    $('keys').textContent = touch ? 'Left thumb moves. Right thumb attacks, and aims for you.' : 'Move: WASD, arrows, or hold right click. Attack: hold left click, or Space to auto-aim. Dash: Shift. Special: E or middle click. Esc frees the mouse. M mutes sound. Gamepads work too.';
 }
 const syncMute = () => { const b = $('muteBtn'); b.textContent = audio.muted ? 'Unmute' : 'Mute'; b.setAttribute('aria-pressed', audio.muted); b.title = (audio.muted ? 'Unmute' : 'Mute') + ' sound (M)'; };
+for (const [id, k] of [['volMusic', 'music'], ['volFx', 'fx']]) { const r = $(id); r.value = audio.level[k]; r.oninput = () => audio.setLevel(k, +r.value); if (k === 'fx') r.onchange = () => audio.play('h', 20); } // a sample blow, to judge the level by
 const toggleMute = () => { audio.start(); audio.toggle(); pauseUi(); };
 const pauseUi = () => { $('sound').textContent = audio.muted ? 'Turn sound on' : 'Turn sound off'; syncMute(); $('muteBtn').hidden = mode !== 'menu'; const g = net.guests.size + (mode === 'client' ? 1 : 0); $('where').textContent = `${HALLS[hall]} hall. ` + (g ? 'The fight goes on while this is open.' : 'Paused.'); $('copy').textContent = 'Copy invite link'; };
 function openPause() { if ($('pause').open) return; mouse.down = mouse.walk = false; pauseUi(); $('pause').showModal(); if (locked()) document.exitPointerLock(); }

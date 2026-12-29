@@ -6,7 +6,7 @@ export const HEROES = [
    { name: 'Warrior', role: 'Tank, axe fighter', blurb: 'Slow and tough. Swings a heavy battle axe.', special: 'Cleave', color: '#ff4a3a', hp: 150, speed: 7.2, rate: .46, dmg: 34 },
    { name: 'Elf', role: 'Scout, bow hunter', blurb: 'Fastest feet. Looses paired arrows.', special: 'Volley', color: '#3dcc5a', hp: 90, speed: 9.4, rate: .2, dmg: 11 },
    { name: 'Valkyrie', role: 'Guard, shield bearer', blurb: 'Holy discs pass through crowds. Heals.', special: 'Rally', color: '#4aa8ff', hp: 100, speed: 7.8, rate: .5, dmg: 21 },
-   { name: 'Wizard', role: 'Caster, staff mage', blurb: 'Orbs that hunt. Can freeze the hall.', special: 'Freeze', color: '#ffd24a', hp: 95, speed: 8.2, rate: .32, dmg: 17 },
+   { name: 'Wizard', role: 'Caster, staff mage', blurb: 'Fire and lightning that hunt. Can freeze the hall.', special: 'Freeze', color: '#ffd24a', hp: 95, speed: 8.2, rate: .32, dmg: 17 },
 ];
 export const FOES = [
    { name: 'Ghost', hp: 22, speed: 3.5, r: .6, dmg: 8, score: 10 },
@@ -224,17 +224,21 @@ function pack(S, x, y, type, n, spread) {
 const power = S => 1 + (levelOf(S.xp) - 1) * .09;
 function shoot(S, o) { if (S.shots.length < 220) S.shots.push({ id: S.nextId++, life: 1.4, r: .35, pierce: 0, slot: -1, hits: null, ...o }); }
 
+// (kx, ky) only gives the direction of a blow. How far it throws them is damage over weight, the same for every weapon.
+const WEIGHT = [.8, .9, 1.3, 3.5, Infinity];
 export function hurtFoe(S, f, dmg, slot, kx = 0, ky = 0) {
    if (f.hp <= 0) return;
-   f.hp -= dmg; f.hit = .1;
-   const heavy = f.type === 4 ? 0 : f.type === 3 ? .3 : 1;
-   f.kx += kx * heavy; f.ky += ky * heavy;
-   S.ev.push(['h', f.x, f.y, Math.round(dmg), slot]);
+   f.hp -= dmg; f.hit = .12;
+   const l = Math.hypot(kx, ky), v = l ? Math.min(40, dmg * .7) / WEIGHT[f.type] : 0;
+   if (f.type < 3) { f.stun = Math.max(f.stun, .1 + v / 80); f.cd = Math.max(f.cd, .25); } // a hit breaks its stride and its swing
+   if (v) { f.kx += kx / l * v; f.ky += ky / l * v; }
+   const from = Math.round(Math.atan2(ky, kx) * 100) / 100, force = Math.round(v);
+   S.ev.push(['h', f.x, f.y, Math.round(dmg), slot, from, force]);
    if (f.hp > 0) return;
    const h = S.heroes[slot], sc = FOES[f.type].score;
    S.score += sc; S.xp += sc;
    if (h) { h.kills++; h.score += sc; h.charge = Math.min(100, h.charge + 1.8 + f.type); }
-   S.ev.push(['k', f.x, f.y, f.type]);
+   S.ev.push(['k', f.x, f.y, f.type, from, force]);
    if (f.type === 4) {
       for (const o of S.foes) if (o !== f && o.hp > 0) { o.hp = 0; S.ev.push(['k', o.x, o.y, o.type]); }
       S.shots = S.shots.filter(s => s.slot >= 0);
@@ -264,22 +268,32 @@ function blast(S, x, y, r, dmg, slot, push) {
 }
 function openExit(S) { if (!S.exit.open) { S.exit.open = true; S.stVer++; S.ev.push(['o', S.exit.x, S.exit.y]); } }
 
+// The axe lands a moment after the swing starts. The overhead blow drives them back, the backhand sweeps them aside.
+function chop(S, h) {
+   const dmg = HEROES[0].dmg * power(S), echo = h.relic === 0, out = h.side > 0 ? 10 : 5, across = h.side > 0 ? 6 : -12;
+   const reach = echo ? 5.6 : 4.1;
+   const inArc = (o, r) => { const ox = o.x - h.x, oy = o.y - h.y, q = Math.hypot(ox, oy); return q < reach + r && (q < 1.4 || Math.abs(angDiff(Math.atan2(oy, ox), h.a)) < 1.05) && sees(S.map, h.x, h.y, o.x, o.y); };
+   for (const f of S.foes) if (inArc(f, FOES[f.type].r)) { const q = Math.atan2(f.y - h.y, f.x - h.x), c = Math.cos(q), s = Math.sin(q); hurtFoe(S, f, dmg, 0, c * out - s * across, s * out + c * across); }
+   for (const k of S.cracks) if (k.hp > 0 && inArc(k, 1)) hurtCrack(S, k, dmg, 0);
+   S.shots = S.shots.filter(o => { if (o.slot >= 0 || !inArc(o, .3)) return true; S.ev.push(['p', o.x, o.y]); return false; });
+}
 function attack(S, h) {
    const d = HEROES[h.slot], c = Math.cos(h.a), s = Math.sin(h.a), dmg = d.dmg * power(S), echo = h.relic === 0;
    h.cd = d.rate * (h.relic === 1 ? .75 : 1);
-   S.ev.push(['f', h.x, h.y, h.slot, h.a]);
+   if (h.slot === 0) h.side = -(h.side || -1);
+   S.ev.push(['f', h.x, h.y, h.slot, h.a, h.side]);
+   if (h.slot === 0) { h.strike = .19; return; }
    const x = h.x + c * .9, y = h.y + s * .9;
-   if (h.slot === 0) {
-      const reach = echo ? 5.6 : 4.1;
-      const inArc = (o, r) => { const ox = o.x - h.x, oy = o.y - h.y, q = Math.hypot(ox, oy); return q < reach + r && (q < 1.4 || Math.abs(angDiff(Math.atan2(oy, ox), h.a)) < 1.05) && sees(S.map, h.x, h.y, o.x, o.y); };
-      for (const f of S.foes) if (inArc(f, FOES[f.type].r)) hurtFoe(S, f, dmg, 0, c * 13, s * 13);
-      for (const k of S.cracks) if (k.hp > 0 && inArc(k, 1)) hurtCrack(S, k, dmg, 0);
-      S.shots = S.shots.filter(o => { if (o.slot >= 0 || !inArc(o, .3)) return true; S.ev.push(['p', o.x, o.y]); return false; });
-   } else if (h.slot === 1) {
+   if (h.slot === 1) {
       for (const o of echo ? [-.3, -.09, .09, .3] : [-.08, .08]) shoot(S, { k: 1, x: x - s * o * 3, y: y + c * o * 3, vx: Math.cos(h.a + o * .5) * 27, vy: Math.sin(h.a + o * .5) * 27, dmg, slot: 1, life: .75, pierce: 1 });
    } else if (h.slot === 2) {
       for (const o of echo ? [-.35, 0, .35] : [0]) shoot(S, { k: 2, x, y, vx: Math.cos(h.a + o) * 14, vy: Math.sin(h.a + o) * 14, dmg, slot: 2, life: 1, pierce: 99, r: .6 });
-   } else for (const o of echo ? [-.5, -.17, .17, .5] : [-.2, .2]) shoot(S, { k: 3, x, y, vx: Math.cos(h.a + o) * 17, vy: Math.sin(h.a + o) * 17, dmg, slot: 3, life: 1.5 });
+   } else {
+      // Fireballs, with a lightning ball after every 2 to 5 of them. Same damage, different look and sound.
+      const roll = () => 2 + Math.floor(Math.random() * 4); h.casts ??= roll(); const bolt = h.casts === 0; h.casts = bolt ? roll() : h.casts - 1;
+      if (bolt) S.ev.push(['x', x, y, 6]);
+      for (const o of echo ? [-.5, -.17, .17, .5] : [-.2, .2]) shoot(S, { k: bolt ? 6 : 3, x, y, vx: Math.cos(h.a + o) * 17, vy: Math.sin(h.a + o) * 17, dmg, slot: 3, life: 1.5 });
+   }
 }
 function special(S, h) {
    if (h.down || h.charge < 100 || S.phase !== 'play') return;
@@ -326,6 +340,7 @@ export function step(S, inputs, dt) {
       if (inp) { h.a = inp.a; h.fire = inp.fire; if (S.phase === 'play') moveHero(S, h, inp, dt); if (inp.spec !== h.specSeq) { h.specSeq = inp.spec; special(S, h); } }
       h.inv = Math.max(0, h.inv - dt); h.cd -= dt;
       if (h.relicT > 0 && (h.relicT -= dt) <= 0) { h.relic = -1; h.relicT = 0; }
+      if (h.strike > 0 && (h.strike -= dt) <= 0 && !h.down && S.phase === 'play') chop(S, h);
       if (h.fire && h.cd <= 0 && !h.down && S.phase === 'play') attack(S, h);
       if (h.down && S.phase === 'play') {
          const helpers = up.filter(o => Math.hypot(o.x - h.x, o.y - h.y) < 2.6).length;
@@ -384,7 +399,7 @@ function stepShots(S, dt) {
    const m = S.map, keep = [];
    for (const s of S.shots) {
       if ((s.life -= dt) <= 0) continue;
-      if (s.k === 3) {
+      if (s.k === 3 || s.k === 6) {
          let t = null, bd = 9;
          for (const f of S.foes) { const d = Math.hypot(f.x - s.x, f.y - s.y); if (d < bd && f.hp > 0) { bd = d; t = f; } }
          for (const c of S.cracks) if (c.hp > 0) { const d = Math.hypot(c.x - s.x, c.y - s.y) + 2; if (d < bd) { bd = d; t = c; } }
@@ -392,15 +407,18 @@ function stepShots(S, dt) {
       }
       if (s.k === 2) s.r += dt * 1.5;
       s.x += s.vx * dt; s.y += s.vy * dt;
-      if (solid(m, s.x, s.y)) { S.ev.push(['p', s.x, s.y, s.slot]); continue; }
+      if (solid(m, s.x, s.y)) { S.ev.push(s.slot === 3 ? ['x', s.x, s.y, s.k] : ['p', s.x, s.y, s.slot]); continue; }
       let gone = false;
       if (s.slot >= 0) {
          const strike = (o, r, fn) => {
             if (gone || o.hp <= 0 || Math.hypot(o.x - s.x, o.y - s.y) > r + s.r) return;
             if (s.hits && s.hits.includes(o)) return;
-            fn(); (s.hits || (s.hits = [])).push(o); if (s.pierce-- <= 0) gone = true;
+            fn(); if (s.slot === 3) S.ev.push(['x', s.x, s.y, s.k]); (s.hits || (s.hits = [])).push(o); if (s.pierce-- <= 0) gone = true;
          };
-         for (const f of S.foes) strike(f, FOES[f.type].r, () => hurtFoe(S, f, s.dmg, s.slot, s.vx * .22, s.vy * .22));
+         for (const f of S.foes) strike(f, FOES[f.type].r, () => { // arrows punch, the disc also throws things off its rim, fire shoves hard, lightning locks them up
+            const push = { 1: .2, 2: .25, 3: .5 }[s.k] || .06, q = Math.atan2(f.y - s.y, f.x - s.x), rim = s.k === 2 ? 6 : 0; if (s.k === 6 && f.type < 3) f.stun = Math.max(f.stun, .35);
+            hurtFoe(S, f, s.dmg, s.slot, s.vx * push + Math.cos(q) * rim, s.vy * push + Math.sin(q) * rim);
+         });
          for (const c of S.cracks) strike(c, .9, () => hurtCrack(S, c, s.dmg, s.slot));
       } else for (const h of S.heroes) if (h && !h.down && !gone && Math.hypot(h.x - s.x, h.y - s.y) < s.r + HERO_R && h.dashT <= 0) { hurtHero(S, h, s.dmg); gone = true; }
       if (!gone) keep.push(s);
@@ -443,9 +461,18 @@ function stepFoes(S, up, dt) {
          else if (f.mode === 1) { sp = 0; if (f.mt <= 0) { f.mode = 2; f.mt = .75; } }
          else if (f.mode === 2) { dx = Math.cos(f.a); dy = Math.sin(f.a); sp = 14; if (f.mt <= 0) { f.mode = 0; f.mt = 2.4; } }
       }
-      if (sp && !(td < d.r + .5 && f.type !== 3)) { const free = slide(m, f, dx * sp * dt, dy * sp * dt, d.r * .8); if (!free && f.mode === 2) { f.mode = 0; f.mt = 2.4; f.stun = .8; S.ev.push(['m', f.x, f.y]); } }
+      // After a strike: one short step back and aside, a pause in the open, then in again from there. Always within reach of a blade.
+      const gap = d.r + HERO_R + .1, circling = f.back > 0 && view && f.mode === 0 && f.type !== 2;
+      if (f.back > 0) f.back -= dt;
+      if (circling) { if (f.back < .35 || td > gap + .8) sp = 0; else { const x = dx, y = dy; sp *= .7; dx = -x * .8 - y * f.side * .6; dy = -y * .8 + x * f.side * .6; } }
+      else if (td < gap && f.mode === 0 && f.type !== 2) sp = 0;
+      if (td < gap && f.mode !== 2) { const k = Math.min(gap - td, 7 * dt) / (td || 1); slide(m, f, (f.x - t.x) * k, (f.y - t.y) * k, d.r * .8); }
+      if (sp) { const free = slide(m, f, dx * sp * dt, dy * sp * dt, d.r * .8); if (!free && circling) f.side = -f.side; if (!free && f.mode === 2) { f.mode = 0; f.mt = 2.4; f.stun = .8; S.ev.push(['m', f.x, f.y]); } }
       if (f.type !== 3 || f.mode === 0) f.a += clamp(angDiff(Math.atan2(t.y - f.y, t.x - f.x), f.a), -9 * dt, 9 * dt);
-      if (td < d.r + HERO_R + .25 && (f.cd <= 0 || f.type === 2 || f.mode === 2) && !t.inv) { hurtHero(S, t, d.dmg); if (f.type !== 2) f.cd = .8; }
+      if (td < gap + .15 && (f.cd <= 0 || f.type === 2 || f.mode === 2)) {
+         const hit = !t.inv; if (hit) hurtHero(S, t, d.dmg);
+         if (f.type !== 2 && (hit || f.mode === 0)) { if (f.mode === 2) { f.mode = 0; f.mt = 2.4; } f.cd = f.type === 3 ? 1.5 : .8; f.back = .6 + Math.random() * .25; f.side = Math.random() < .5 ? -1 : 1; }
+      }
    }
 }
 function stepBoss(S, f, up, dt) {
