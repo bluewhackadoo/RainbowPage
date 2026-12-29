@@ -16,6 +16,7 @@ const WINGS = [
    { floor: 0x8fae76, wall: 0x4c7a4c, glow: 0xb4ee30, sky: 0xccf09a, fog: 0x050a03 },
 ];
 const FOE_GLOW = [0xff5a3c, 0xffd27a, 0xb06bff, 0x5affc8, 0xff4d7d];
+const WALL = 2.4; // wall height
 const LOOT_GLOW = [0xffa02e, 0x9fe8ff, 0xffe14d, 0x4dffb0, 0xc58bff];
 const V = new T.Vector3(), M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), SC = new T.Vector3(), COL = new T.Color(), WHITE = new T.Color(1, 1, 1);
 const lerp = (a, b, k) => a + (b - a) * k, TAU = Math.PI * 2;
@@ -175,7 +176,7 @@ class Sparks {
    constructor(n) {
       this.n = n; this.i = 0; this.p = new Float32Array(n * 3); this.v = new Float32Array(n * 3); this.c = new Float32Array(n * 3); this.s = new Float32Array(n); this.l = new Float32Array(n); this.m = new Float32Array(n).fill(1); this.b = new Float32Array(n); this.g = new Float32Array(n);
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(this.p, 3)); g.setAttribute('color', new T.BufferAttribute(this.c, 3)); g.setAttribute('aS', new T.BufferAttribute(this.s, 1));
-      this.mat = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { h: { value: 800 } }, vertexShader: 'attribute float aS; attribute vec3 color; varying vec3 vC; uniform float h; void main(){ vC=color; vec4 q=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*q; gl_PointSize=aS*h/-q.z; }', fragmentShader: 'varying vec3 vC; void main(){ float d=length(gl_PointCoord-.5)*2.; float a=max(0.,1.-d); gl_FragColor=vec4(vC*(a*a*1.5+pow(a,8.)*2.),1.); }' });
+      this.mat = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { h: { value: 800 } }, vertexShader: 'attribute float aS; attribute vec3 color; varying vec3 vC; uniform float h; void main(){ vC=color; vec4 q=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*q; gl_PointSize=aS*h/-q.z; if(gl_PointSize<1.5) gl_Position=vec4(2.,2.,2.,1.); }', fragmentShader: 'varying vec3 vC; void main(){ float d=length(gl_PointCoord-.5)*2.; float a=max(0.,1.-d); gl_FragColor=vec4(vC*(a*a*1.5+pow(a,8.)*2.),1.); }' });
       this.mesh = new T.Points(g, this.mat); this.mesh.frustumCulled = false;
    }
    add(x, y, z, vx, vy, vz, size, life, col, grav = 6) { const i = this.i = (this.i + 1) % this.n, j = i * 3; this.p[j] = x; this.p[j + 1] = y; this.p[j + 2] = z; this.v[j] = vx; this.v[j + 1] = vy; this.v[j + 2] = vz; this.b[i] = size; this.l[i] = this.m[i] = life; this.g[i] = grav; this.c[j] = col.r; this.c[j + 1] = col.g; this.c[j + 2] = col.b; }
@@ -197,8 +198,8 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
    const flashes = Array.from({ length: touch || low ? 2 : 6 }, () => { const l = new T.PointLight(0xffffff, 0, 16, 1.6); l.life = 0; scene.add(l); return l; });
 
    const texF = stone(low ? 128 : 512, 5, 11), texW = stone(low ? 64 : 256, 2, 29);
-   const matF = new T.MeshStandardMaterial({ ...texF, vertexColors: true, metalness: .1, emissiveIntensity: .8, normalScale: new T.Vector2(1.1, 1.1) }), matW = new T.MeshStandardMaterial({ map: texW.map, normalMap: texW.normalMap, roughnessMap: texW.roughnessMap, metalness: .12, normalScale: new T.Vector2(1.3, 1.3) }), matWall = matW.clone(), matTrim = new T.MeshBasicMaterial(), matBody = glowMat(), matFoe = glowMat();
-   matWall.vertexColors = true; const level = new T.Group(); scene.add(level);
+   const matF = new T.MeshStandardMaterial({ ...texF, vertexColors: true, metalness: .1, emissiveIntensity: .8, normalScale: new T.Vector2(1.1, 1.1) }), matW = new T.MeshStandardMaterial({ map: texW.map, normalMap: texW.normalMap, roughnessMap: texW.roughnessMap, metalness: .12, normalScale: new T.Vector2(1.3, 1.3) }), matShade = new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), matTop = new T.MeshStandardMaterial({ map: texF.map, normalMap: texF.normalMap, roughnessMap: texF.roughnessMap, metalness: .1 }), matTrim = new T.MeshBasicMaterial(), matBody = glowMat(), matFoe = glowMat();
+   const level = new T.Group(); scene.add(level);
    const heroes = HEROES.map((_, i) => { const m = heroModel(i, matBody); m.group.visible = false; m.group.scale.setScalar(1.12); scene.add(m.group); return m; });
    const boss = ptyrant(matBody); boss.group.visible = false; scene.add(boss.group);
 
@@ -214,7 +215,7 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
    const lootMesh = lootGeo.map(g => inst(g, matFoe, 60));
 
    const sparks = new Sparks(low ? 700 : touch ? 1600 : 3600); scene.add(sparks.mesh);
-   const dust = new Sparks(low ? 60 : 240); scene.add(dust.mesh);
+  
    const waves = Array.from({ length: 14 }, () => { const m = new T.Mesh(new T.RingGeometry(.9, 1, 64), new T.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide })); m.rotation.x = -Math.PI / 2; m.visible = false; m.life = 0; scene.add(m); return m; });
    const arcs = Array.from({ length: 8 }, () => { const m = new T.Mesh(new T.RingGeometry(1.5, 4.1, 28, 1, -1.05, 2.1), new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, uniforms: { k: { value: 0 }, c: { value: new T.Color(HEROES[0].color) } }, vertexShader: 'varying vec2 p; void main(){p=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 p; uniform float k; uniform vec3 c; void main(){ float a=atan(p.y,p.x), r=length(p), s=mix(1.2,-1.2,k); float t=smoothstep(1.3,0.,a-s)*step(s,a+.05); gl_FragColor=vec4(c*.9*t*(1.-k*.6)*smoothstep(1.5,3.9,r),1.); }' })); m.rotation.order = 'YXZ'; m.rotation.x = -Math.PI / 2; m.visible = false; scene.add(m); return m; });
    const nextOf = (L, st) => L[st.i = ((st.i || 0) + 1) % L.length], wi = {}, ai = {}, fi = {};
@@ -230,13 +231,13 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
 
    let S0 = null, floor0 = -1, seed0 = -1, W = WINGS[0], shake = 0, hurt = 0, scale = 1, time = 0, slow = 0, frames = 0, fsum = 0;
    const look = new T.Vector3(), cur = new T.Vector3(); let bz = [], exitG = null, snap = true;
-   const size = () => { const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio, low ? .5 : touch ? 1.5 : 2) * scale; gl.setPixelRatio(pr); gl.setSize(w, h, false); comp.setPixelRatio(pr); comp.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); sparks.mat.uniforms.h.value = dust.mat.uniforms.h.value = h * pr * 1.5; };
+   const size = () => { const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio, low ? .5 : touch ? 1.5 : 2) * scale; gl.setPixelRatio(pr); gl.setSize(w, h, false); comp.setPixelRatio(pr); comp.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); sparks.mat.uniforms.h.value = h * pr * 1.5; };
    addEventListener('resize', size); size();
 
    function build(S) {
       level.traverse(o => { if (o.geometry && !o.userData.keep) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); level.clear();
       const m = S.map, n = m.n; W = WINGS[wingOf(S.floor)]; floor0 = S.floor; seed0 = S.seed; snap = true;
-      scene.background = new T.Color(W.fog); scene.fog.color.set(W.fog); hemi.color.set(W.sky); moon.color.set(W.sky).lerp(WHITE, .35); matF.color.set(W.floor); matW.color.set(W.wall); matWall.color.set(W.wall); matF.emissive.set(W.glow);
+      scene.background = new T.Color(W.fog); scene.fog.color.set(W.fog); hemi.color.set(W.sky); moon.color.set(W.sky).lerp(WHITE, .35); matF.color.set(W.floor); matW.color.set(W.wall); matTop.color.set(W.wall).multiplyScalar(.4); matF.emissive.set(W.glow);
       const is = (x, y) => x >= 0 && y >= 0 && x < n && y < n && m.t[y * n + x] === 1, rock = (x, y) => !is(x, y);
       // Floor quads, darker where they meet a wall
       const P = [], N = [], U = [], C = [], I = [], ao = (x, y) => 1 - (rock(x, y) + rock(x - 1, y) + rock(x, y - 1) + rock(x - 1, y - 1)) * .2;
@@ -247,22 +248,28 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
       for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
          if (m.t[y * n + x] === 2) { pillars.push([x, y]); continue; } if (is(x, y)) continue;
          let near = false; for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (is(x + i, y + j)) near = true; if (!near) continue;
-         walls.push([x, y, 2.3 + R() * .3 + (R() < .1 ? .5 : 0), Math.floor(R() * 4)]);
-         const h = walls.at(-1)[2]; for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (is(x + i, y + j)) trims.push([x, y, i, j, h]);
+         walls.push([x, y]);
+         for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (is(x + i, y + j)) trims.push([x, y, i, j]);
       }
       const mk = (geo, mat, count, cast = true) => { const o = new T.InstancedMesh(geo, mat, count); o.castShadow = cast; o.receiveShadow = true; o.frustumCulled = false; level.add(o); return o; };
-      const wg = new T.BoxGeometry(CELL * .985, 1, CELL * .985), wc = new Float32Array(72).fill(1); for (let i = 24; i < 36; i++) wc[i] = .42; // dark wall tops, so the walkable floor stands out
-      wg.setAttribute('color', new T.BufferAttribute(wc, 3)); const wm = mk(wg, matWall, walls.length); walls.forEach(([x, y, h, r], i) => { wm.setMatrixAt(i, M.compose(V.set((x + .5) * CELL, h / 2, (y + .5) * CELL), Q.setFromEuler(E.set(0, r * Math.PI / 2, 0)), SC.set(1, h, 1))); const k = .8 + R() * .3; wm.setColorAt(i, COL.setRGB(k, k, k)); });
-      // Solid rock everywhere else, well past the map edge, so the view never runs out into empty black
-      const RP = [], RN = [], RU = [], RC = [], RI = [], pad = 22, done = new Set(walls.map(w => w[1] * 999 + w[0]));
+      // Walls are one level height. The blocks only cast shadows. What you see is one stone surface across
+      // every top, plus the faces that border a floor. Hidden inner faces would leak through as dotted lines.
+      const wm = mk(new T.BoxGeometry(CELL, WALL, CELL), matShade, walls.length); wm.receiveShadow = false; walls.forEach(([x, y], i) => wm.setMatrixAt(i, M.makeTranslation((x + .5) * CELL, WALL / 2 - .01, (y + .5) * CELL)));
+      const RP = [], RN = [], RU = [], RI = [], pad = 22; // reaches well past the map edge, so the view never runs out into empty black
       for (let y = -pad; y < n + pad; y++) for (let x = -pad; x < n + pad; x++) {
-         if (x >= 0 && y >= 0 && x < n && y < n && (m.t[y * n + x] || done.has(y * 999 + x))) continue;
-         const b = RP.length / 3, k = .34 + R() * .1, turn = Math.floor(R() * 4), uv = [[0, 0], [1, 0], [1, 1], [0, 1]];
-         [[0, 0], [1, 0], [1, 1], [0, 1]].forEach(([i, j], q) => { RP.push((x + i) * CELL, 2.3, (y + j) * CELL); RN.push(0, 1, 0); RU.push(...uv[(q + turn) % 4]); RC.push(k, k, k); }); RI.push(b, b + 2, b + 1, b, b + 3, b + 2);
+         if (x >= 0 && y >= 0 && x < n && y < n && m.t[y * n + x]) continue;
+         const b = RP.length / 3; for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { RP.push((x + i) * CELL, WALL, (y + j) * CELL); RN.push(0, 1, 0); RU.push((x + i) * CELL / 11 + .4, -(y + j) * CELL / 11 + .3); } RI.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
       }
-      const rg = new T.BufferGeometry(); for (const [k, a, d] of [['position', RP, 3], ['normal', RN, 3], ['uv', RU, 2], ['color', RC, 3]]) rg.setAttribute(k, new T.Float32BufferAttribute(a, d)); rg.setIndex(RI);
-      const rock2 = new T.Mesh(rg, matWall); rock2.receiveShadow = true; level.add(rock2);
-      if (trims.length) { const tm = mk(new T.BoxGeometry(1, .05, .05), matTrim, trims.length, false); tm.receiveShadow = false; trims.forEach(([x, y, i, j, h], k) => tm.setMatrixAt(k, M.compose(V.set((x + .5 + i * .49) * CELL, h, (y + .5 + j * .49) * CELL), Q.setFromEuler(E.set(0, i ? Math.PI / 2 : 0, 0)), SC.set(CELL * .985, 1, 1)))); }
+      const rg = new T.BufferGeometry(); for (const [k, a, d] of [['position', RP, 3], ['normal', RN, 3], ['uv', RU, 2]]) rg.setAttribute(k, new T.Float32BufferAttribute(a, d)); rg.setIndex(RI);
+      const FP = [], FN = [], FU = [], FI = [];
+      for (const [x, y, i, j] of trims) {
+         const b = FP.length / 3, cx = (x + .5 + i * .5) * CELL, cy = (y + .5 + j * .5) * CELL, tx = j * CELL / 2, ty = -i * CELL / 2; // left to right along the face, seen from the floor
+         for (const [k, h] of [[-1, 0], [1, 0], [-1, 1], [1, 1]]) { FP.push(cx + tx * k, h * WALL, cy + ty * k); FN.push(i, 0, j); FU.push(((cx + tx * k) * j - (cy + ty * k) * i) / CELL, h); } FI.push(b, b + 1, b + 2, b + 2, b + 1, b + 3);
+      }
+      const fg = new T.BufferGeometry(); for (const [k, a, d] of [['position', FP, 3], ['normal', FN, 3], ['uv', FU, 2]]) fg.setAttribute(k, new T.Float32BufferAttribute(a, d)); fg.setIndex(FI);
+      const faces = new T.Mesh(fg, matW); faces.receiveShadow = true; level.add(faces);
+      const tops = new T.Mesh(rg, matTop); tops.receiveShadow = true; level.add(tops);
+      if (trims.length) { const tm = mk(new T.BoxGeometry(CELL + .05, .05, .05), matTrim, trims.length, false); tm.receiveShadow = false; trims.forEach(([x, y, i, j], k) => tm.setMatrixAt(k, M.compose(V.set((x + .5 + i * .5) * CELL, WALL, (y + .5 + j * .5) * CELL), Q.setFromEuler(E.set(0, i ? Math.PI / 2 : 0, 0)), SC.setScalar(1)))); }
       if (pillars.length) { const pm = mk(new T.LatheGeometry([[1, 0], [1, .3], [.72, .45], [.62, 1.4], [.7, 2.6], [.95, 2.8], [.95, 3.1], [0, 3.1]].map(p => new T.Vector2(...p)), 8), matW, pillars.length), pt = mk(torus(.68, .05), matTrim, pillars.length, false); pillars.forEach(([x, y], i) => { V.set((x + .5) * CELL, 0, (y + .5) * CELL); pm.setMatrixAt(i, M.makeTranslation(V)); pt.setMatrixAt(i, M.compose(V.setY(1.95), Q.setFromEuler(E.set(Math.PI / 2, 0, 0)), SC.setScalar(1))); }); }
       // Braziers
       bz = S.braziers.map(b => { const o = new T.Group(); o.position.set(b.x, 0, b.y); const s = new T.Mesh(mergeGeometries([part(cyl(1.15, 1.3, .22, 8), IRON), part(cyl(.18, .34, 1.1, 8), IRON, { p: [0, .7, 0] }), part(lathe([[.2, 0], [.75, .25], [.92, .55], [.8, .55], [.6, .35], [0, .3]], 10), 0xa8783c, { p: [0, 1.15, 0], g: .1 })]), matBody); s.castShadow = true; const zone = new T.Mesh(new T.RingGeometry(3.28, 3.4, 64), new T.MeshBasicMaterial({ color: W.glow, transparent: true, opacity: .4, depthWrite: false })); zone.rotation.x = -Math.PI / 2; zone.position.y = .05; const fill = new T.Mesh(new T.CircleGeometry(3.3, 48), new T.MeshBasicMaterial({ color: 0xffb04a, transparent: true, opacity: .22, depthWrite: false, blending: T.AdditiveBlending })); fill.rotation.x = -Math.PI / 2; fill.position.y = .04; o.add(s, zone, fill); level.add(o); return { o, zone, fill }; });
@@ -356,8 +363,7 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
          for (const l of flashes) { l.life = Math.max(0, l.life - dt); l.intensity = l.life > 0 ? l.pw * (l.life / l.max) ** 2 : 0; }
          // Idle lights visit the nearest lit braziers
          const fires = S.braziers.filter(b => b.lit && Math.hypot(b.x - cur.x, b.y - cur.z) < 28); let fk = 0; for (const l of flashes) if (l.life <= 0 && fk < fires.length) { const b = fires[fk++]; l.position.set(b.x, 3, b.y); l.color.set(0xff9a3c); l.intensity = 95 + Math.sin(t * 13 + fk) * 12 + Math.sin(t * 7.7) * 10; }
-         if (Math.random() < dt * 26) { COL.set(W.glow).multiplyScalar(.4); dust.add(cur.x + (Math.random() - .5) * 34, .3 + Math.random() * 3, cur.z + (Math.random() - .5) * 26, (Math.random() - .5) * .7, .3, (Math.random() - .5) * .7, .15, 5, COL, -.04); }
-         sparks.tick(dt); dust.tick(dt);
+         sparks.tick(dt);
          const u = grade.uniforms; u.hurt.value = hurt + (mine && !mine.down && mine.hp / mine.max < .3 ? .22 + Math.sin(t * 5) * .1 : 0); u.dark.value = Math.max(dark, S.phase === 'down' ? Math.max(0, S.phaseT - .9) / .6 : 0, S.phase === 'play' && S.phaseT < .6 ? 1 - S.phaseT / .6 : 0); u.cold.value = lerp(u.cold.value, frozen ? 1 : 0, Math.min(1, dt * 6)); u.t.value = t % 1;
          comp.render(dt);
          // Drop resolution if the device can't keep up, raise it again when it can
