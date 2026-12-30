@@ -36,4 +36,17 @@ for (const floor of [4, 8, 12, 16]) for (const party of [1, 2, 4]) {
    }
    assert.equal(seen.size, 4, `floor ${floor}, ${party} players: only saw attacks ${[...seen]}`);
 }
+
+// Clearing a floor offers powers. A bad choice is ignored, a good one counts, nobody can stall the party, and guests see it all.
+const S = G.newGame(3), clear = () => { S.foes = []; S.exit.open = true; for (const h of S.heroes) if (h) { h.x = S.exit.x; h.y = S.exit.y; h.hp = h.max; } }, idle = p => ({ mx: 0, my: 0, a: 0, fire: false, dash: false, spec: 0, pick: p });
+const run = (secs, a, b) => { for (let i = 0; i < secs * 30; i++) { G.step(S, [idle(a), idle(b)], 1 / 30); S.ev = []; } };
+G.addHero(S, 0, 'a', [99, -5, 'x', null]); G.addHero(S, 1, 'b');
+assert.deepEqual(S.heroes[0].meta, G.RELIQUARY.map((r, i) => i ? 0 : r.cost.length), 'upgrades sent by a player are kept within limits');
+for (let i = 0; i < 300 && S.phase !== 'pick'; i++) { if (S.phase === 'play') clear(); run(.1); }
+assert.equal(S.phase, 'pick'); const [a, b] = S.heroes, sum = h => h.boons.reduce((x, y) => x + y, 0), had = sum(a);
+run(.5, 77); assert.equal(a.pick, -1, 'a card that is not there cannot be picked');
+run(.1, 1); assert.equal(sum(a), had + 1); assert.equal(a.boons[a.offer[1]] > 0, true);
+const fast = wire(G.packFast(S)), C = G.blankState(fast.sd, fast.fl); G.applyFast(C, fast, -1); G.applySlow(C, wire(G.packSlow(S)));
+assert.equal(C.phase, 'pick'); assert.deepEqual(C.heroes[0].boons, a.boons); assert.deepEqual(C.heroes[1].offer, b.offer);
+run(30); assert.equal(S.floor, 2, 'the party moves on when one player never picks'); assert.equal(sum(b), 1);
 console.log('ok');

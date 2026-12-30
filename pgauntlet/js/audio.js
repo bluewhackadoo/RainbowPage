@@ -31,7 +31,7 @@ export function createAudio() {
 
    // kinds are the game events, plus a few UI ones
    function play(k, a, vol = 1, when = 0) {
-      if (!on || ac.state !== 'running') return; const t = ac.currentTime, gap = { h: .045, k: .035, f: .04, a: .12, p: .05, w: .06, x: .06 }[k] || 0; if (gap && t - (last[k] || 0) < gap) return; last[k] = t; const r = .92 + Math.random() * .16, v = vol;
+      if (!on || ac.state !== 'running') return; const t = ac.currentTime, gap = { X: .07, L: .06, '*': .08, h: .045, k: .035, f: .04, a: .12, p: .05, w: .06, x: .06 }[k] || 0; if (gap && t - (last[k] || 0) < gap) return; last[k] = t; const r = .92 + Math.random() * .16, v = vol;
       if (k === 'f') {
          if (a === 0) { hiss(t + .04, .32, { f: 170 * r, to: 900 * r, q: 1.4, att: .16, vol: .65 * v }); thud(t + .19, 100 * r, .2, .28 * v); clang(t + .2, 410 * r, .22, .035 * v); }
          else if (a === 1) twang(t, r, .15 * v);
@@ -95,8 +95,18 @@ export function createAudio() {
       }
       else if (k === 'm') { thud(t, 72, .35, .5 * v); rubble(t, 5, .28 * v); }
       else if (k === 'g') [98, 92, 78, 49].forEach((f, i) => bell(t + i * .8, f, 4, .2));
+      else if (k === 'voice') { tone(t, 55, 1.6, { vol: .12, att: .1 }); hiss(t, 1.2, { f: 240, to: 130, q: 2, att: .2, vol: .1 }); } // cold air before the Voice speaks
+      else if (k === 'L') { for (let i = 0; i < 4; i++) hiss(t + i * .022, .04, { f: 1100 + Math.random() * 1200, q: 1.1, vol: .16 * v }); }
+      else if (k === 'X') { thud(t, 88 * r, .3, .3 * v); hiss(t, .4, { f: 900, to: 130, type: 'lowpass', att: .01, vol: .34 * v }); }
+      else if (k === 'M') hiss(t, .55, { f: 260, to: 1500, q: .9, att: .45, vol: .3 * v });
+      else if (k === '*') { clang(t, 360 * r, .3, .06 * v); thud(t, 110 * r, .16, .3 * v); }
+      else if (k === 'i') { hiss(t, .3, { f: 500, to: 1400, q: 5, att: .1, vol: .25 * v }); bell(t + .12, 392, 1.1, .05 * v); }
+      else if (k === '+') { horn(t, 147, .3, .1 * v); horn(t + .22, 220, .3, .1 * v); horn(t + .44, 294, .9, .13 * v); fire(t + .4, .8, .25 * v); }
+      else if (k === 'Y') { growl(t, 82, 40, 1.5, .4 * v, 620); thud(t, 60, 1, .6 * v); rubble(t + .2, 8, .2 * v); }
+      else if (k === 'Z') { growl(t, 70, 32, 1.2, .2 * v, 420); hiss(t, 1, { f: 420, to: 120, att: .1, vol: .3 * v }); }
+      else if (k === 'H') { horn(t, 82, .8, .15 * v); horn(t + .7, 78, 1.4, .17 * v); }
       else if (k === 'dash') { hiss(t, .24, { f: 340, to: 1100, att: .07, vol: .32 }); hiss(t, .05, { f: 500, vol: .16 }); }
       else if (k === 'ui') { thud(t, 170, .06, .16); clang(t + .02, 640, .07, .018); }
    }
-   return { start, play, level, setLevel(k, v) { level[k] = v; try { localStorage.setItem('pgaVol_' + k, v); } catch { } if (ac) (k === 'music' ? music : fx).gain.setTargetAtTime(gainOf(k), ac.currentTime, .03); }, mood(h, f, b) { heat += (h - heat) * .02; boss = b; f = (f - 1) % SCORES.length; floor = f; }, get muted() { return muted; }, toggle() { muted = !muted; try { localStorage.setItem('pgaMute', muted ? '1' : '0'); } catch { } if (out) out.gain.setTargetAtTime(muted ? 0 : .8, ac.currentTime, .03); return muted; } };
+   return { start, play, level, duck(s) { if (!on) return; const g = music.gain, t = ac.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(gainOf('music') * .45, t, .1); g.setTargetAtTime(gainOf('music'), t + s, .5); }, setLevel(k, v) { level[k] = v; try { localStorage.setItem('pgaVol_' + k, v); } catch { } if (ac) (k === 'music' ? music : fx).gain.setTargetAtTime(gainOf(k), ac.currentTime, .03); }, mood(h, f, b) { heat += (h - heat) * .02; boss = b; f = (f - 1) % SCORES.length; floor = f; }, get muted() { return muted; }, toggle() { muted = !muted; try { localStorage.setItem('pgaMute', muted ? '1' : '0'); } catch { } if (out) out.gain.setTargetAtTime(muted ? 0 : .8, ac.currentTime, .03); return muted; } };
 }
