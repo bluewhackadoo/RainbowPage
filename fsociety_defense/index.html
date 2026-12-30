@@ -2,6 +2,22 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=1180">
+<meta name="description" content="Tower defense in your browser. Deploy Neo, Acid Burn, Elliot and Crash Override to stop malware reaching the mainframe. Free.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="HiYallDoin BBQ">
+<meta property="og:title" content="fsociety DEFENSE">
+<meta property="og:description" content="Tower defense in your browser. Deploy Neo, Acid Burn, Elliot and Crash Override to stop malware reaching the mainframe. Free.">
+<meta property="og:url" content="https://y0h.co/fsociety_defense/">
+<meta property="og:image" content="https://y0h.co/fsociety_defense/share.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A green terminal-style tower defense board with hacker towers firing at malware on a data stream">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="fsociety DEFENSE">
+<meta name="twitter:description" content="Tower defense in your browser. Deploy Neo, Acid Burn, Elliot and Crash Override to stop malware reaching the mainframe. Free.">
+<meta name="twitter:image" content="https://y0h.co/fsociety_defense/share.jpg">
 <title>fsociety DEFENSE — Hack the Grid</title>
 <style>
   :root{
@@ -431,7 +447,7 @@ function update(dt){
     if(dist<=step){
       if(def.splash){
         sfx.splash();
-        for(const e of enemies) if(Math.hypot(e.x-tgt.x,e.y-tgt.y)<=def.splash) hurt(e,def);
+        for(const e of [...enemies]) if(Math.hypot(e.x-tgt.x,e.y-tgt.y)<=def.splash) hurt(e,def);
         for(let k=0;k<8;k++)particles.push({x:tgt.x,y:tgt.y,vx:(Math.random()-.5)*120,vy:(Math.random()-.5)*120,t:0.4,color:def.proj});
       } else { sfx.hit(); hurt(tgt,def); }
       projectiles.splice(i,1);
