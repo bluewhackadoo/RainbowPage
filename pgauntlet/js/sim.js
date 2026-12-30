@@ -32,6 +32,14 @@ export const BOONS = [
    { name: 'Deep Satchel', line: 'Carry one more potion, and brew them faster.' },
    { name: 'Deadeye', line: 'One hit in ten strikes for triple. More often each level.' },
 ];
+// Two powers that make each other stronger: the numbers of both, a name, and what the pair does.
+export const UNIONS = [
+   [4, 5, 'Shatter', 'lightning strikes chilled foes three times as hard'],
+   [5, 6, 'Rime Blades', 'your blades chill what they cut'],
+   [3, 8, 'Comet Trail', 'every foe you dash through explodes'],
+   [2, 11, 'Executioner', 'lucky hits strike for five times, not three'],
+];
+const SHATTER = 0, RIME = 1, COMET = 2, EXECUTE = 3, paired = (b, u) => b[UNIONS[u][0]] > 0 && b[UNIONS[u][1]] > 0;
 // Every hero's weapon wakes up one step with each wing reached, so it follows from the floor and is never sent.
 export const WEAPONS = [
    [['Greatsword', ''], ['Crescent Blade', 'Every swing throws a cutting wave.'], ['Earthsplitter', 'The wave bursts where it ends.'], ['Dawnbreaker', 'Three waves with every swing.']],
@@ -55,7 +63,7 @@ export const OMENS = [null, { name: 'The Hunt', line: 'A champion has your scent
 export const omenOf = (seed, floor) => { if (floor < 3 || isBossFloor(floor)) return 0; const r = rngFrom(seed * 17 + floor * 101)(); return r < .4 ? 0 : 1 + Math.floor((r - .4) / .6 * 4); };
 export const WINGS = ['The Stone Keep', 'The Torch Halls', 'The Castle Crypt', 'The High Sanctum'];
 export const RELICS = ['Volley', 'Speed', 'Shield'];
-export const LOOT = { OIL: 0, SHARD: 1, ECHO: 2, HASTE: 3, WARD: 4, GOLD: 5 };
+export const LOOT = { OIL: 0, SHARD: 1, ECHO: 2, HASTE: 3, WARD: 4, GOLD: 5, CURSE: 6 };
 export const isBossFloor = f => f % 4 === 0;
 export const wingOf = f => Math.floor((f - 1) / 4) % 4;
 // The lord of each wing. Which one it is follows from the floor, so it never has to be sent to other players.
@@ -165,6 +173,9 @@ export function makeMap(seed, floor) {
       if (i !== start && R() < .4) { const p = spot(r); map.loot.push([LOOT.GOLD, p.x, p.y]); }
       if (i !== start && R() < .28) { const p = spot(r); map.loot.push([LOOT.ECHO + int(0, 2), p.x, p.y]); }
    });
+   // A cursed chest waits off the path on some floors: triple treasure, and a champion's pack for whoever stops to open it.
+   const side = order.filter(i => rooms[i].links.length === 1 && !bz.includes(i)), nook = side.length ? side : order.filter(i => !bz.includes(i));
+   if (floor > 1 && nook.length && R() < .65) { const p = spot(rooms[nook[int(0, nook.length - 1)]]); map.loot.push([LOOT.CURSE, p.x, p.y]); }
    return map;
 }
 function pickFoe(R, floor) {
@@ -222,7 +233,7 @@ export function setFloor(S, floor) {
    });
    S.ev.push(['n', 0, 0, floor]);
 }
-function crown(S, f, elite = 1 + Math.floor(Math.random() * 4)) { if (!f || f.elite || f.type === 4) return; f.elite = elite; f.hp = f.max *= 3.2; }
+function crown(S, f) { if (!f || f.elite || f.type === 4) return; f.elite = 1 + Math.floor(Math.random() * 4); f.hp = f.max *= 3.2; }
 function placeHero(S, h) {
    const a = h.slot * Math.PI / 2 + Math.PI / 4, m = S.map.start;
    h.x = m.x + Math.cos(a) * 1.6; h.y = m.y + Math.sin(a) * 1.6; h.inv = 2; h.tx = h.ty = undefined;
@@ -235,10 +246,10 @@ function outfit(S, h) { // what a hero starts a run with
    for (let i = h.meta[4] + S.from - 1; i > 0; i--) { const o = roll(S, h); if (o.length) h.boons[o[0]]++; }
    h.hp = h.max = maxHp(S, h);
 }
-// Three different powers to choose from. One he already has is a little more likely, so builds come together.
+// Three different powers to choose from. One he already has, or that pairs with one, is a little more likely, so builds come together.
 function roll(S, h) {
    const L = BOONS.map((_, i) => i).filter(i => h.boons[i] < 3), out = [];
-   while (L.length && out.length < 3 + h.meta[5]) { const w = L.map(i => h.boons[i] ? 1.6 : 1); let k = Math.random() * w.reduce((a, b) => a + b), j = 0; while (j < L.length - 1 && (k -= w[j]) > 0) j++; out.push(L.splice(j, 1)[0]); }
+   while (L.length && out.length < 3 + h.meta[5]) { const w = L.map(i => h.boons[i] || UNIONS.some(([a, b]) => a === i && h.boons[b] || b === i && h.boons[a]) ? 1.6 : 1); let k = Math.random() * w.reduce((a, b) => a + b), j = 0; while (j < L.length - 1 && (k -= w[j]) > 0) j++; out.push(L.splice(j, 1)[0]); }
    return out;
 }
 export function addHero(S, slot, name, meta) {
@@ -296,7 +307,7 @@ const near = (S, f, r) => S.foes.filter(o => o !== f && o.hp > 0 && Math.hypot(o
 export function hurtFoe(S, f, dmg, slot, kx = 0, ky = 0, proc = true) {
    if (f.hp <= 0 || gone(S, f)) return;
    const h = S.heroes[slot], b = h ? h.boons : null;
-   if (b && proc && b[11] && Math.random() < b[11] * .1) { dmg *= 3; S.ev.push(['*', f.x, f.y, slot]); }
+   if (b && proc && b[11] && Math.random() < b[11] * .1) { dmg *= paired(b, EXECUTE) ? 5 : 3; S.ev.push(['*', f.x, f.y, slot]); }
    if (f.weak > 0) dmg *= 1.6;
    if (f.type < 4 && f.elite !== 3 && S.foes.some(o => o.elite === 3 && o.hp > 0 && Math.hypot(o.x - f.x, o.y - f.y) < 6)) dmg *= .45; // a Warder shields its pack
    f.hp -= dmg; f.hit = .12; f.awake = true;
@@ -307,7 +318,7 @@ export function hurtFoe(S, f, dmg, slot, kx = 0, ky = 0, proc = true) {
    S.ev.push(['h', f.x, f.y, Math.round(dmg), slot, from, force]);
    if (b && proc) {
       if (b[5]) f.slow = Math.max(f.slow, 1 + b[5] * .5);
-      if (b[4] && (h.zap = (h.zap || 0) + 1) >= 7 - b[4]) { h.zap = 0; let o = f; const done = [f]; for (let i = 0; i < 1 + b[4] * 2; i++) { const t = near(S, o, 6.5).filter(q => !done.includes(q)).sort((p, q) => Math.hypot(p.x - o.x, p.y - o.y) - Math.hypot(q.x - o.x, q.y - o.y))[0]; if (!t) break; done.push(t); S.ev.push(['L', o.x, o.y, t.x, t.y]); hurtFoe(S, t, 20 * power(S), slot, 0, 0, false); o = t; } }
+      if (b[4] && (h.zap = (h.zap || 0) + 1) >= 7 - b[4]) { h.zap = 0; let o = f; const done = [f]; for (let i = 0; i < 1 + b[4] * 2; i++) { const t = near(S, o, 6.5).filter(q => !done.includes(q)).sort((p, q) => Math.hypot(p.x - o.x, p.y - o.y) - Math.hypot(q.x - o.x, q.y - o.y))[0]; if (!t) break; done.push(t); S.ev.push(['L', o.x, o.y, t.x, t.y]); hurtFoe(S, t, 20 * power(S) * (paired(b, SHATTER) && t.slow > 0 ? 3 : 1), slot, 0, 0, false); o = t; } }
    }
    if (f.hp > 0) return;
    const big = f.elite ? 4 : 1, sc = FOES[f.type].score * big;
@@ -439,7 +450,10 @@ export function step(S, inputs, dt) {
    }
    if (S.phase === 'down') { if (S.phaseT > 1.6) { S.phase = 'pick'; S.phaseT = 0; S.stVer++; for (const h of S.heroes) if (h) { h.offer = roll(S, h); h.pick = h.offer.length ? -1 : 0; } } return; }
    if (S.phase === 'pick') { choose(S, inputs); return; }
-   if (S.phase === 'over') { if (S.phaseT > 7) restart(S); return; }
+   if (S.phase === 'over') { // up again as soon as everyone is ready, or after a while without them
+      let all = true; for (const h of S.heroes) if (h) { if ((inputs[h.slot]?.pick ?? h.wantPick) === AGAIN) h.again = true; h.wantPick = undefined; all &&= h.again; }
+      if (all || S.phaseT > RETRY_TIME) restart(S); return;
+   }
    const team = S.heroes.filter(Boolean);
    if (team.length && !up.length) {
       if ((S.wipeT = (S.wipeT || 0) + dt) > 1.6) {
@@ -467,11 +481,12 @@ export function step(S, inputs, dt) {
       }
    }
    for (let i = S.loot.length - 1; i >= 0; i--) {
-      const l = S.loot[i], h = up.find(h => Math.hypot(h.x - l.x, h.y - l.y) < 1.4 && (l.k !== LOOT.OIL || h.hp < h.max));
+      const l = S.loot[i], h = up.find(h => Math.hypot(h.x - l.x, h.y - l.y) < 1.4 && (l.k !== LOOT.OIL || h.hp < h.max) && (l.k !== LOOT.CURSE || Math.hypot(h.vx, h.vy) < 1)); // you must stop to open a cursed one
       if (!h) continue;
       if (l.k === LOOT.OIL) h.hp = Math.min(h.max, h.hp + 45);
       else if (l.k === LOOT.SHARD) { if (h.potions < potionCap(h)) h.potions++; else h.charge = 100; }
-      else if (l.k === LOOT.GOLD) S.gold += Math.round((12 + S.floor * 1.5) * (S.omen === 2 ? 2 : 1));
+      else if (l.k === LOOT.GOLD) S.gold += treasure(S);
+      else if (l.k === LOOT.CURSE) uncurse(S, l);
       else { h.relic = l.k - 2; h.relicT = 16; }
       S.loot.splice(i, 1); S.stVer++; S.ev.push(['l', l.x, l.y, l.k, h.slot]);
    }
@@ -483,10 +498,11 @@ export function step(S, inputs, dt) {
 }
 function restart(S) {
    S.seed = Math.floor(Math.random() * 1e6); S.xp = xpAt(S.from); S.score = S.gold = 0; S.embers = 2; let first = true;
-   for (const h of S.heroes) if (h) { h.down = false; h.score = h.kills = 0; h.relic = -1; h.relicT = 0; outfit(S, h); if (first) S.embers += h.meta[3]; first = false; }
+   for (const h of S.heroes) if (h) { h.down = false; h.score = h.kills = 0; h.again = false; h.relic = -1; h.relicT = 0; outfit(S, h); if (first) S.embers += h.meta[3]; first = false; }
    setFloor(S, S.from);
 }
 // Between floors everyone picks a power. A boss gives two levels of it. The slow ones get one picked for them.
+export const AGAIN = 9, RETRY_TIME = 20; // the choice that means "ready to go again"
 const PICK_TIME = 25;
 export const pickLeft = S => Math.max(0, Math.ceil(PICK_TIME - S.phaseT));
 function choose(S, inputs) {
@@ -503,10 +519,15 @@ function choose(S, inputs) {
 // The powers that work by themselves: blades that circle, and the dash that hits
 export const bladeAt = (S, h, i) => { const a = S.time * 3.4 + i / h.boons[6] * 6.283; return { x: h.x + Math.cos(a) * 2.7, y: h.y + Math.sin(a) * 2.7, a }; };
 function powers(S, h) {
-   const hit = h.cuts || (h.cuts = new Map()), touch = (x, y, r, dmg, wait, push) => { for (const f of [...S.foes]) if (f.hp > 0 && Math.hypot(f.x - x, f.y - y) < r + FOES[f.type].r && !(hit.get(f) > S.time)) { hit.set(f, S.time + wait); hurtFoe(S, f, dmg, h.slot, (f.x - h.x) * push, (f.y - h.y) * push, false); } };
+   const hit = h.cuts || (h.cuts = new Map()), touch = (x, y, r, dmg, wait, push, fn) => { for (const f of [...S.foes]) if (f.hp > 0 && Math.hypot(f.x - x, f.y - y) < r + FOES[f.type].r && !(hit.get(f) > S.time)) { hit.set(f, S.time + wait); hurtFoe(S, f, dmg, h.slot, (f.x - h.x) * push, (f.y - h.y) * push, false); if (fn) fn(f); } };
    if (hit.size > 80) hit.clear();
-   for (let i = 0; i < h.boons[6]; i++) { const b = bladeAt(S, h, i); touch(b.x, b.y, .7, 17 * power(S), .45, 3); S.shots = S.shots.filter(s => s.slot >= 0 || S.map.boss || Math.hypot(s.x - b.x, s.y - b.y) > .8); }
-   if (h.boons[8] && h.dashT > 0) touch(h.x, h.y, 1.3, 45 * h.boons[8] * power(S), .6, 12);
+   for (let i = 0; i < h.boons[6]; i++) { const b = bladeAt(S, h, i); touch(b.x, b.y, .7, 17 * power(S), .45, 3, paired(h.boons, RIME) && (f => { f.slow = Math.max(f.slow, 1 + h.boons[5] * .5); })); S.shots = S.shots.filter(s => s.slot >= 0 || S.map.boss || Math.hypot(s.x - b.x, s.y - b.y) > .8); }
+   if (h.boons[8] && h.dashT > 0) touch(h.x, h.y, 1.3, 45 * h.boons[8] * power(S), .6, 12, paired(h.boons, COMET) && (f => { S.ev.push(['X', f.x, f.y, 2.4]); blast(S, f.x, f.y, 2.4, (16 + 14 * h.boons[3]) * power(S), h.slot, 10, false); }));
+}
+const treasure = S => Math.round((12 + S.floor * 1.5) * (S.omen === 2 ? 2 : 1));
+function uncurse(S, l) {
+   S.gold += treasure(S) * 3; const n = 3 + S.heroes.filter(Boolean).length;
+   for (let i = 0; i < n; i++) { const a = i / n * 6.283, x = l.x + Math.cos(a) * 5, y = l.y + Math.sin(a) * 5, ok = !hits(S.map, x, y, .8) && sees(S.map, l.x, l.y, x, y), f = spawnFoe(S, i ? 1 : S.floor > 5 ? 3 : 0, ok ? x : l.x, ok ? y : l.y); if (!f) break; if (!i) crown(S, f); f.awake = true; f.stun = .8; S.ev.push(['a', f.x, f.y]); }
 }
 function hunt(S, up) { // the champion of The Hunt walks in from out of sight
    const t = up[0], L = t ? S.cracks.filter(c => Math.hypot(c.x - t.x, c.y - t.y) > 14) : []; if (!L.length) return;
@@ -772,8 +793,8 @@ export function applyFast(S, p, me) {
    p.c.forEach((v, i) => { const c = S.cracks[i]; if (c) { const hp = c.max * v / 100; if (hp < c.hp) c.hit = .1; c.hp = hp; } });
    [S.xp, S.score, S.embers] = p.g; S.freeze = p.g[3] / 100; S.exitT = p.g[4] / 100; S.phase = PHASES[p.g[5]]; S.phaseT = p.g[6] / 100; S.gold = p.g[7];
 }
-export function applySlow(S, p) {
-   p.names.forEach((n, i) => { const h = S.heroes[i]; if (n && h) { h.name = n; [h.boons, h.meta, h.offer, h.pick] = p.kit[i]; } }); S.from = p.from;
+export function applySlow(S, p) { // sent by a stranger's browser, so powers are kept within limits
+   p.names.forEach((n, i) => { const h = S.heroes[i]; if (n && h) { const [b, m, o, k] = p.kit[i]; h.name = n; h.boons = BOONS.map((_, j) => clamp(b[j] | 0, 0, 3)); h.meta = cleanMeta(m); h.offer = o.filter(j => BOONS[j]); h.pick = k | 0; } }); S.from = p.from;
    S.loot = []; for (let i = 0; i < p.loot.length; i += 4) { S.loot.push({ id: p.loot[i], k: p.loot[i + 1], x: uq(p.loot[i + 2]), y: uq(p.loot[i + 3]) }); S.nextId = Math.max(S.nextId, p.loot[i] + 1); }
    p.lit.forEach((v, i) => { if (S.braziers[i]) { S.braziers[i].lit = !!v; if (v) S.braziers[i].p = 1; } });
    S.exit.open = !!p.open;

@@ -6,8 +6,8 @@ import { UnrealBloomPass } from '../lib/three/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from '../lib/three/postprocessing/OutputPass.js';
 import { ShaderPass } from '../lib/three/postprocessing/ShaderPass.js';
 import { mergeGeometries } from '../lib/three/utils/BufferGeometryUtils.js';
-import { heroModel, SIZE, foeGeos, deathBoss, discGeo, arrowGeo, charMat, glowMat, hallLight, setDetail, part, plate, lathe, box, ball, cyl, cone, torus, FOE_GLOW, BONE, TAU, lerp } from './characters.js';
-import { CELL, HEROES, FOES, wingOf, rngFrom, solid, CHAMPIONS, tierOf, bladeAt } from './sim.js';
+import { heroModel, SIZE, foeGeos, deathBoss, discGeo, arrowGeo, charMat, glowMat, hallLight, setDetail, part, plate, lathe, ball, cyl, cone, torus, FOE_GLOW, BONE, TAU, lerp } from './characters.js';
+import { CELL, HEROES, wingOf, rngFrom, solid, CHAMPIONS, tierOf, bladeAt } from './sim.js';
 import { createSpecials } from './specials.js';
 import { BOSS_GLOW, gatekeeper, burningKing, seraph, createHazards, boulderGeo, featherGeo } from './bosses.js';
 
@@ -19,7 +19,7 @@ const WINGS = [
    { floor: 0x8a7a4a, wall: 0x5a4a28, glow: 0xffd24a, sky: 0xf0d080, fog: 0x0a0804 },
 ];
 const WALL = 2.4; // wall height
-const LOOT_GLOW = [0xffb04a, 0xffe08a, 0xffe14d, 0x4dffb0, 0x6ab0ff, 0xffd040];
+const LOOT_GLOW = [0xffb04a, 0xffe08a, 0xffe14d, 0x4dffb0, 0x6ab0ff, 0xffd040, 0xc86bff];
 const V = new T.Vector3(), M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), SC = new T.Vector3(), COL = new T.Color(), WHITE = new T.Color(1, 1, 1);
 const IRON = 0x39434a;
 
@@ -143,6 +143,7 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
    wreckMesh.receiveShadow = true;
    const lootGeo = [mergeGeometries([part(lathe([[0, 0], [.28, .05], [.34, .22], [.18, .38], [0, .42]], 10), 0xc47838, { p: [0, .08, 0], g: .4 }), part(cyl(.08, .12, .28), BONE, { p: [.22, .28, 0], r: [0, 0, 1.1] }), part(ball(.16), 0xe8c090, { p: [-.12, .22, .1] })]), mergeGeometries([part(cyl(.22, .26, .12, 10), 0xc9a24a, { p: [0, .08, 0], g: .4 }), part(cyl(.18, .22, .1, 10), 0xe8c060, { p: [.08, .2, .04], g: .5 }), part(ball(.16), LOOT_GLOW[1], { p: [-.06, .32, 0], g: 2 })]), ...[2, 3, 4].map(k => mergeGeometries([part(lathe([[0, 0], [.16, .04], [.2, .28], [.1, .48], [.12, .58]], 10), LOOT_GLOW[k], { p: [0, .15, 0], g: 1.6 }), part(cyl(.08, .08, .12), BONE, { p: [0, .78, 0] }), part(ball(.1), LOOT_GLOW[k], { p: [0, .55, 0], g: 3 })]))];
    lootGeo.push(mergeGeometries([part(new T.BoxGeometry(.8, .42, .52), 0x5a3418, { p: [0, .24, 0] }), part(new T.CylinderGeometry(.27, .27, .8, 10, 1, false, 0, Math.PI), 0x6a4020, { p: [0, .45, 0], r: [0, 0, Math.PI / 2] }), part(new T.BoxGeometry(.1, .5, .56), 0xe0b040, { p: [0, .28, 0], g: .8 }), ...[-.2, .05, .25].map((x, i) => part(ball(.1, 1), 0xffd040, { p: [x, .62 + i % 2 * .06, .1], g: 1.6 }))])); // a chest of gold
+   lootGeo.push(mergeGeometries([part(new T.BoxGeometry(1.2, .6, .8), 0x1c1020, { p: [0, .32, 0] }), part(new T.CylinderGeometry(.41, .41, 1.2, 12, 1, false, 0, Math.PI), 0x2a1434, { p: [0, .62, 0], r: [0, 0, Math.PI / 2] }), ...[-.42, 0, .42].map(x => part(new T.BoxGeometry(.1, .74, .86), LOOT_GLOW[6], { p: [x, .4, 0], g: 1.5 }))])); // the cursed one
    const lootMesh = lootGeo.map(g => inst(g, matFoe, 60));
 
    const sparks = new Sparks(low ? 700 : touch ? 1600 : 3600); scene.add(sparks.mesh);
@@ -241,7 +242,7 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
          else if (k === 'v') { wave(x, y, 2.6, 0xffe08a, .7); sparks.burst(x, .4, y, 26, 2, .4, 1, 0xffe08a, 4, 0); }
          else if (k === 'b') { wave(x, y, 8.5, 0xffb04a, .8); wave(x, y, 5, 0xffffff, .5); flash(x, y, 0xffa040, 700, 1); sparks.burst(x, 1.6, y, 140, 11, .6, 1.4, 0xffa040, 1.5); shake = Math.max(shake, .6); }
          else if (k === 'o') { wave(x, y, 12, W.glow, 1.2); flash(x, y, W.glow, 600, 1.2); shake = Math.max(shake, .5); }
-         else if (k === 'l') { sparks.burst(x, .8, y, 18, 4, .35, .6, LOOT_GLOW[a], 1.6, 3); wave(x, y, 1.8, LOOT_GLOW[a], .35); }
+         else if (k === 'l') { sparks.burst(x, .8, y, 18, 4, .35, .6, LOOT_GLOW[a], 1.6, 3); wave(x, y, 1.8, LOOT_GLOW[a], .35); if (a === 6) { wave(x, y, 9, LOOT_GLOW[6], .8); flash(x, y, LOOT_GLOW[6], 500, .8); shake = Math.max(shake, .6); } }
          else if (k === 'x') { const z = a === 6, n = low ? 5 : 12; sparks.burst(x, 1.1, y, n, z ? 10 : 5, z ? .14 : .36, z ? .25 : .45, z ? 0x9ad0ff : 0xff6a1c, 1, z ? 5 : -1); sparks.burst(x, 1.1, y, n >> 1, 4, .22, .25, z ? 0xffffff : 0xffc860); flash(x, y, z ? 0x7ab8ff : 0xff7a28, z ? 150 : 90, .2); }
          else if (k === 'p') sparks.burst(x, 1, y, 4, 4, .22, .25, hc || FOE_GLOW[2]);
          else if (k === 'a') sparks.burst(x, .2, y, 5, 3, .35, .5, W.glow, 1.4, 2);
@@ -325,7 +326,7 @@ export function createRenderer(canvas, { low = false, touch = false } = {}) {
             put(orbitMesh, c.x, .9 + left * .7 + Math.sin(t * 1.6 + c.id) * .14, c.y, frozen ? c.id : t * (.9 + (1 - left) * 2) + c.id, 1, COL);
             if (near && Math.random() < dt * (4 + (1 - left) * 14)) { COL.set(W.glow); const a = Math.random() * TAU; sparks.add(c.x + Math.cos(a) * .9, .2, c.y + Math.sin(a) * .9, Math.cos(a) * .3, 1.9, Math.sin(a) * .3, .3, 1, COL, 0); }
          }
-         for (const l of S.loot) put(lootMesh[l.k], l.x, .15 + Math.sin(t * 2.5 + l.id) * .12, l.y, t * 1.5 + l.id, 1.15, WHITE);
+         for (const l of S.loot) if (l.k === 6) { put(lootMesh[6], l.x, .02, l.y, l.id, 1.25, WHITE); AUR.set(LOOT_GLOW[6]).multiplyScalar(.9 + Math.sin(t * 3) * .4); put(shotMesh.aura, l.x, .07, l.y, t * .5, 1.5, AUR); if (Math.random() < dt * 14) sparks.burst(l.x, .5, l.y, 1, 1.2, .3, 1.1, LOOT_GLOW[6], 2, -1); } else put(lootMesh[l.k], l.x, .15 + Math.sin(t * 2.5 + l.id) * .12, l.y, t * 1.5 + l.id, 1.15, WHITE);
          for (const s of S.shots) { const a = Math.atan2(s.vy, s.vx);
             if (s.k === 1) { put(shotMesh[1], s.x, 1.1, s.y, Math.PI / 2 - a, 1, WHITE); continue; }
             else if (s.k === 2) { // spins flat, with streaks behind the blade tips and sparks thrown off the edge

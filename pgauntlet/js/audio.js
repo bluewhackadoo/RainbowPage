@@ -62,7 +62,7 @@ export function createAudio() {
       else if (k === 'r' || k === 'j' || k === 'e') { horn(t, 131, .35, .11); horn(t + .3, 196, .8, .13); thud(t, 80, .3, .3); }
       else if (k === 'b') { fire(t, 1.5, .55); thud(t, 74, .6, .45); bell(t + .12, 110, 3.4, .16); }
       else if (k === 'o') { hiss(t, 2.2, { f: 170, to: 90, q: 2, type: 'lowpass', att: .3, vol: .7 }); for (let i = 0; i < 8; i++) clang(t + i * .19 + Math.random() * .04, 330 + Math.random() * 90, .09, .035); thud(t + 1.75, 58, .8, .6); rubble(t + 1.8, 6, .22); }
-      else if (k === 'l') { if (a) { clang(t, 930 * r, .16, .03 * v); clang(t + .07, 1130 * r, .2, .024 * v); } else { thud(t, 150 * r, .08, .2 * v); hiss(t, .09, { f: 900, vol: .14 * v }); } }
+      else if (k === 'l') { if (a === 6) { growl(t, 90, 34, 1.4, .35 * v, 560); horn(t + .15, 73, 1.3, .16 * v); rubble(t, 6, .2 * v); } if (a) { clang(t, 930 * r, .16, .03 * v); clang(t + .07, 1130 * r, .2, .024 * v); } else { thud(t, 150 * r, .08, .2 * v); hiss(t, .09, { f: 900, vol: .14 * v }); } }
       else if (k === 'v') { horn(t, 147, .22, .11 * v); horn(t + .2, 220, .7, .13 * v); thud(t, 85, .3, .34 * v); thud(t + .2, 85, .3, .34 * v); }
       else if (k === 'z') { hiss(t, 1.6, { f: 420, to: 80, type: 'lowpass', att: .1, vol: .6 }); rubble(t, 9, .2); thud(t + 1.2, 55, .5, .5); }
       else if (k === 'y') { // the bosses: what they are made of is what you hear. a is the boss times ten, plus the move
