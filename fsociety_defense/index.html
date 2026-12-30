@@ -84,7 +84,7 @@
     <div id="log"><div>&gt; booting fsociety node...</div><div>&gt; connection established.</div><div class="q">&gt; "We are nobody and everyone. We are the innocent." — Mr. Robot</div></div>
   </div>
 </div>
-<div id="help">Build on the dark cells — enemies travel the green data stream. Sell towers for 50%. Survive 15 waves of corporate malware.</div>
+<div id="help">Build on the dark cells — enemies travel the green data stream. Sell towers for 50%. Hold each sector against escalating malware. New agents join your network as you clear sectors.</div>
 
 <div id="overlay"><div class="box" id="ovBody"></div></div>
 
@@ -95,9 +95,12 @@ const CELL = 50, COLS = 18, ROWS = 12;
 
 // ---------- levels (grid-coord paths) ----------
 const LEVELS=[
- {name:"SECTOR 1: THE GRID",      waves:8,  way:[[-1,2],[4,2],[4,6],[8,6],[8,1],[13,1],[13,9],[6,9],[6,4],[1,4],[1,10],[11,10],[11,7],[16,7],[16,10],[19,10]]},
- {name:"SECTOR 2: THE DARK WEB",  waves:10, way:[[-1,9],[2,9],[2,2],[6,2],[6,7],[10,7],[10,1],[14,1],[14,10],[19,10]]},
- {name:"SECTOR 3: THE MAINFRAME", waves:12, way:[[-1,1],[15,1],[15,4],[2,4],[2,7],[15,7],[15,10],[19,10]]},
+ {name:"SECTOR 1: THE GRID", way:[[-1,2],[4,2],[4,6],[8,6],[8,1],[13,1],[13,9],[6,9],[6,4],[1,4],[1,10],[11,10],[11,7],[16,7],[16,10],[19,10]],
+  waves:[["packet",8],["packet",12],[["packet",8],["virus",6]],[["trojan",8],["packet",8]],[["virus",12],["packet",8]],[["trojan",10],["virus",8]],[["packet",16],["tracer",4]],[["trojan",12],["tracer",5],["virus",10]]]},
+ {name:"SECTOR 2: THE DARK WEB", way:[[-1,9],[2,9],[2,2],[6,2],[6,7],[10,7],[10,1],[14,1],[14,10],[19,10]],
+  waves:[["packet",14],[["packet",14],["virus",8]],[["trojan",12],["packet",10]],[["virus",18],["dmn",1]],[["trojan",14],["dmn",2]],[["tracer",8],["virus",14]],[["dmn",3],["trojan",12]],[["packet",24],["tracer",8]],[["virus",22],["dmn",3]],[["trojan",20],["tracer",10]],[["tracer",12],["dmn",4],["virus",16]]]},
+ {name:"SECTOR 3: THE MAINFRAME", way:[[-1,1],[15,1],[15,4],[2,4],[2,7],[15,7],[15,10],[19,10]],
+  waves:[["trojan",16],[["trojan",16],["virus",14]],[["packet",30],["tracer",8]],[["dmn",5],["trojan",14]],[["virus",26],["tracer",10]],[["dmn",6],["trojan",18]],[["tracer",14],["packet",20]],[["dmn",7],["virus",24]],[["trojan",24],["tracer",12],["virus",12]],[["packet",40],["dmn",5]],[["tracer",18],["trojan",20]],[["dmn",8],["virus",30],["tracer",12]],[["firewall",1],["dmn",4],["trojan",16]]]},
 ];
 let pathCells=new Set(), waypoints=[];
 
@@ -146,43 +149,31 @@ const sfx={
 
 // ---------- towers ----------
 const TOWERS = [
- {id:"neo", name:"Neo", movie:"The Matrix", cost:50, dmg:8, rate:0.9, range:110, color:"#111", proj:"#fff",
+ {id:"neo", tier:1, name:"Neo", movie:"The Matrix", cost:50, dmg:8, rate:0.9, range:110, color:"#111", proj:"#fff",
   quote:["I know kung fu.","He is The One.","Dodge this."], desc:"Fast single-target bullets"},
- {id:"acidburn", name:"Acid Burn", movie:"Hackers", cost:80, dmg:5, rate:0.7, range:95, color:"#c020c0", proj:"#ff66ff", splash:45,
+ {id:"acidburn", tier:1, name:"Acid Burn", movie:"Hackers", cost:80, dmg:5, rate:0.7, range:95, color:"#c020c0", proj:"#ff66ff", splash:45,
   quote:["Toke and give a hooter!","Fight for your right to party!","Hack the Planet!"], desc:"Splash damage AoE"},
- {id:"prince", name:"Prince", movie:"Hackers", cost:70, dmg:6, rate:0.5, range:130, color:"#ff8000", proj:"#ffcc00",
+ {id:"prince", tier:1, name:"Prince", movie:"Hackers", cost:70, dmg:6, rate:0.5, range:130, color:"#ff8000", proj:"#ffcc00",
   quote:["Give me phreakers, hack the grid.","I'm a cop... or I used to be.","Whoa!"], desc:"Long range, slow rate"},
- {id:"elliot", name:"Elliot", movie:"Mr. Robot", cost:120, dmg:30, rate:0.45, range:150, color:"#222", proj:"#ff3355", slow:{f:0.5,t:2},
+ {id:"elliot", tier:2, name:"Elliot", movie:"Mr. Robot", cost:120, dmg:30, rate:0.45, range:150, color:"#222", proj:"#ff3355", slow:{f:0.5,t:2},
   quote:["Hello, operator?","Stay in the code.","It's the exact opposite of the truth."], desc:"Big damage + slows malware"},
- {id:"crash", name:"Crash Override", movie:"Hackers", cost:160, dmg:14, rate:0.8, range:120, color:"#00c0a0", proj:"#33ffee", chain:3,
+ {id:"crash", tier:2, name:"Crash Override", movie:"Hackers", cost:160, dmg:14, rate:0.8, range:120, color:"#00c0a0", proj:"#33ffee", chain:3,
   quote:["Turtles all the way down.","You can't handle the truth.","Zero Cool is my co-pilot."], desc:"Chains between 3 targets"},
+ {id:"mrrobot", tier:3, name:"Mr. Robot", movie:"Mr. Robot", cost:260, dmg:65, rate:0.8, range:160, color:"#101410", proj:"#66ffcc", chain:5, slow:{f:0.55,t:1.5},
+  quote:["Hello, friend.","I am Mr. Robot. And this is fsociety.","Control is an illusion."], desc:"ELITE — chain lightning + slow"},
 ];
 
 // ---------- enemies ----------
 const ENEMIES = {
   packet:  {hp:22,  spd:55,  r:8,  bounty:6,  color:"#33ff66", label:"PKT"},
-  trojan:  {hp:60,  spd:38,  r:11, bounty:12, color:"#ffb000", label:"TRJ"},
-  virus:   {hp:34,  spd:75,  r:7,  bounty:9,  color:"#ff33ff", label:"VRS"},
-  tracer:  {hp:150, spd:30,  r:13, bounty:25, color:"#ff5533", label:"TCE"},
+  trojan:  {hp:70,  spd:38,  r:11, bounty:12, color:"#ffb000", label:"TRJ"},
+  virus:   {hp:40,  spd:75,  r:7,  bounty:9,  color:"#ff33ff", label:"VRS"},
+  tracer:  {hp:170, spd:30,  r:13, bounty:25, color:"#ff5533", label:"TCE"},
+  dmn:     {hp:320, spd:32,  r:13, bounty:45, color:"#a050ff", label:"DMN", armor:0.75},
   firewall:{hp:1200,spd:22,  r:20, bounty:200,color:"#ff0000", label:"FW!"},
 };
-const WAVES = [
- [["packet",8]],
- [["packet",12]],
- [["packet",8],["virus",6]],
- [["trojan",8],["packet",8]],
- [["virus",14],["packet",10]],
- [["trojan",10],["virus",8]],
- [["packet",20],["tracer",4]],
- [["trojan",14],["tracer",6]],
- [["virus",24],["trojan",8]],
- [["tracer",12],["trojan",10]],
- [["packet",30],["virus",20]],
- [["trojan",18],["tracer",10]],
- [["tracer",16],["virus",20],["packet",15]],
- [["trojan",24],["tracer",14]],
- [["firewall",1],["tracer",10],["trojan",12]],
-];
+// wave helper: a bare [type,count] entry is shorthand for a single-group wave
+const waveList=i=>LEVELS[i].waves.map(w=>Array.isArray(w[0])?w:[[w[0],w[1]]]);
 
 // ---------- state ----------
 let money=120, lives=20, kills=0, waveIdx=0, running=false, gameOver=false;
@@ -196,9 +187,21 @@ TOWERS.forEach(t=>{
   const b=document.createElement("button");
   b.className="tower-btn"; b.id="tb_"+t.id;
   b.innerHTML=`<span class="c">₿${t.cost}</span>${t.name} <small>${t.movie} — ${t.desc}</small>`;
-  b.onclick=()=>{ sfx.click(); selectedTower = (selectedTower===t.id)?null:t.id; selectedBuilt=null; refreshSel(); };
+  b.onclick=()=>{
+    sfx.click();
+    if(t.tier>1+unlocked){ log(t.name+" is not on your network yet. clear sector "+(t.tier-1)+" to recruit.","q"); return; }
+    selectedTower = (selectedTower===t.id)?null:t.id; selectedBuilt=null; refreshSel();
+  };
   btnWrap.appendChild(b);
 });
+function refreshLocks(){
+  TOWERS.forEach(t=>{
+    const b=document.getElementById("tb_"+t.id), sm=b.querySelector("small");
+    const locked=t.tier>1+unlocked;
+    b.style.opacity=locked?0.4:1;
+    sm.textContent=locked?"🔒 locked — clear sector "+(t.tier-1):t.movie+" — "+t.desc;
+  });
+}
 function refreshSel(){
   TOWERS.forEach(t=>document.getElementById("tb_"+t.id).classList.toggle("sel",selectedTower===t.id));
   const info=document.getElementById("selInfo");
@@ -221,16 +224,16 @@ function log(msg,cls){
 function hud(){
   document.getElementById("money").textContent=money;
   document.getElementById("lives").textContent=lives;
-  document.getElementById("wave").textContent=waveIdx+" / "+LEVELS[levelIdx].waves;
+  document.getElementById("wave").textContent=waveIdx+" / "+LEVELS[levelIdx].waves.length;
   document.getElementById("levelName").textContent=(levelIdx+1)+" / "+LEVELS.length;
   document.getElementById("kills").textContent=kills;
 }
 
 document.getElementById("startBtn").onclick=()=>{
   if(running||gameOver)return;
-  if(waveIdx>=LEVELS[levelIdx].waves)return;
+  if(waveIdx>=LEVELS[levelIdx].waves.length)return;
   sfx.click();
-  const w=WAVES[waveIdx]; waveIdx++;
+  const w=waveList(levelIdx)[waveIdx]; waveIdx++;
   spawnQueue=[];
   w.forEach(([type,n])=>{for(let i=0;i<n;i++)spawnQueue.push(type);});
   // interleave a bit
@@ -239,7 +242,7 @@ document.getElementById("startBtn").onclick=()=>{
   document.getElementById("startBtn").disabled=true;
   sfx.wave();
   log("wave "+waveIdx+" launched. They're tracing the mainframe!");
-  if(waveIdx===WAVES.length)log("WARNING: corporate FIREWALL detected.","q");
+  if(waveIdx===LEVELS[levelIdx].waves.length)log("FINAL WAVE — the corporation knows you're here.","q");
 };
 
 // ---------- input ----------
@@ -279,7 +282,7 @@ cv.addEventListener("click",e=>{
 function spawnEnemy(type){
   const d=ENEMIES[type];
   const scale=(1+waveIdx*0.12)*(1+levelIdx*0.4);
-  enemies.push({type, hp:d.hp*scale, maxhp:d.hp*scale, spd:d.spd, r:d.r, bounty:d.bounty,
+  enemies.push({type, hp:d.hp*scale, maxhp:d.hp*scale, spd:d.spd, r:d.r, bounty:d.bounty, armor:d.armor||1,
     color:d.color, label:d.label, wp:0, x:waypoints[0].x, y:waypoints[0].y, slowT:0, slowF:1, wob:Math.random()*6.28});
 }
 function showOverlay(html){
@@ -291,7 +294,7 @@ function levelSelect(){
   let btns="";
   LEVELS.forEach((L,i)=>{
     const locked=i>unlocked;
-    btns+='<button class="tower-btn" style="width:auto;display:inline-block;margin:6px"'+(locked?' disabled':'')+' onclick="pickLevel('+i+')">'+(locked?"🔒 ":"")+L.name+'<small>'+(locked?"clear the previous sector":L.waves+" waves · enemy HP ×"+(1+i*0.4).toFixed(1))+'</small></button>';
+    btns+='<button class="tower-btn" style="width:auto;display:inline-block;margin:6px"'+(locked?' disabled':'')+' onclick="pickLevel('+i+')">'+(locked?"🔒 ":"")+L.name+'<small>'+(locked?"clear the previous sector":L.waves.length+" waves · enemy HP ×"+(1+i*0.4).toFixed(1))+'</small></button>';
   });
   showOverlay('<h2 style="color:var(--green)">fsociety DEFENSE</h2>'+
     '<div style="margin-bottom:14px"><i>"No one makes a move without my permission."<br>— Mr. Robot</i></div>'+
@@ -328,11 +331,18 @@ function endGame(win){
   running=false;
   if(win){
     sfx.win();
+    const prev=unlocked;
     unlocked=Math.max(unlocked,Math.min(levelIdx+1,LEVELS.length-1));
+    let recruit="";
+    if(unlocked>prev){
+      const nt=TOWERS.find(t=>t.tier===unlocked+1);
+      if(nt) recruit='<div style="margin-top:12px;color:#ffb000">>>> NEW AGENT RECRUITED: <b>'+nt.name+'</b> <<<\n<br><i>"'+nt.quote[0]+'"</i></div>';
+    }
+    refreshLocks();
     if(levelIdx<LEVELS.length-1){
       showOverlay('<h2 style="color:var(--green)">LEVEL '+(levelIdx+1)+' CLEARED</h2>'+
         '<div><i>"Look what we did. Together."</i> — Mr. Robot</div>'+
-        '<div style="margin-top:8px">crypto secured: ₿'+money+'</div>'+
+        '<div style="margin-top:8px">crypto secured: ₿'+money+'</div>'+recruit+
         '<button class="big" style="width:auto;margin-top:16px" onclick="nextLevel()">NEXT SECTOR_</button>');
     } else {
       gameOver=true;
@@ -440,12 +450,12 @@ function update(dt){
     document.getElementById("startBtn").disabled=false;
     const bonus=20+waveIdx*5; money+=bonus; hud();
     log("wave "+waveIdx+" cleared. bounty +₿"+bonus+". stay in the code.","q");
-    if(waveIdx>=LEVELS[levelIdx].waves){ endGame(true); return; }
+    if(waveIdx>=LEVELS[levelIdx].waves.length){ endGame(true); return; }
   }
 }
 function hurt(e,def){
   if(def.slow){ e.slowT=def.slow.t; e.slowF=def.slow.f; }
-  e.hp-=def.dmg;
+  e.hp-=def.dmg*(e.armor||1);
   if(e.hp<=0){
     const idx=enemies.indexOf(e); if(idx<0)return;
     enemies.splice(idx,1);
@@ -519,6 +529,13 @@ function draw(){
     ctx.fillStyle=e.color;
     ctx.beginPath(); ctx.arc(e.x+jx,e.y,e.r,0,6.283); ctx.fill();
     if(e.slowT>0){ ctx.strokeStyle="#33ffee"; ctx.beginPath(); ctx.arc(e.x+jx,e.y,e.r+3,0,6.283); ctx.stroke(); }
+    if(e.type==="dmn"){ // daemon: rotating hex shield
+      ctx.save(); ctx.translate(e.x+jx,e.y); ctx.rotate(tick*1.5);
+      ctx.strokeStyle="rgba(160,80,255,.85)";
+      ctx.beginPath();
+      for(let k=0;k<6;k++){const a=k/6*6.283; const px=Math.cos(a)*(e.r+6), py=Math.sin(a)*(e.r+6); k?ctx.lineTo(px,py):ctx.moveTo(px,py);}
+      ctx.closePath(); ctx.stroke(); ctx.restore();
+    }
     ctx.fillStyle="#000"; ctx.font="bold "+(e.r)+"px Courier New"; ctx.textAlign="center";
     ctx.fillText(e.label[0],e.x+jx,e.y+e.r*0.38);
     // hp bar
