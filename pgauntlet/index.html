@@ -40,6 +40,8 @@
       <div class="row"><label for="name">Your name</label><input id="name" maxlength="12" autocomplete="off" spellcheck="false" placeholder="Optional"></div>
       <button id="play" class="cta">Play</button>
       <p id="status" role="status"></p>
+      <button id="shopBtn" type="button"></button>
+      <p id="rank"></p>
    </section>
    <p id="keys"></p>
 </main>
@@ -52,6 +54,7 @@
    <div id="bossbar" hidden><b>Death</b><div><i></i></div></div>
    <div id="banner" role="status"><strong></strong><span></span></div>
    <div id="toast" role="status"></div>
+   <div id="voice" role="log"></div>
 </div>
 
 <button id="muteBtn" type="button" aria-pressed="false">Mute</button>
@@ -63,6 +66,8 @@
    <button id="bFire">Attack</button><button id="bDash">Dash</button><button id="bSpec">Special</button>
 </div>
 
+<section id="picks" hidden aria-label="Choose a power"><h2>Choose a power</h2><p></p><div></div></section>
+
 <button id="menuBtn" hidden >Menu</button>
 <dialog id="pause">
    <h2>pGAUNTLET</h2><p id="where"></p>
@@ -70,8 +75,15 @@
    <button id="copy">Copy invite link</button>
    <label class="vol">Music <input id="volMusic" type="range" min="0" max="1" step="0.05"></label>
    <label class="vol">Effects <input id="volFx" type="range" min="0" max="1" step="0.05"></label>
+   <label class="vol">Voice <input id="volVoice" type="range" min="0" max="1" step="0.05"></label>
    <button id="sound"></button>
    <button id="leave">Leave the game</button>
+</dialog>
+<dialog id="shop">
+   <h2>The Reliquary</h2><p>These upgrades last. Every hero you play has them.</p><p id="purse"></p>
+   <div id="wares"></div>
+   <label id="startAt">Start new games at <select id="from"></select></label>
+   <button id="shopDone" class="cta">Done</button>
 </dialog>
 </body>
 </html>

@@ -74,7 +74,7 @@ export class Net {
          const meta = c.metadata || {}; c.g = { slot: -1, ev: [], ver: -1, heard: performance.now() };
          c.on('open', () => {
             if (meta.probe) { if (this.probes.length > 40) return c.close(); this.probes.push(c); c.send(this.on.info()); return; }
-            const hi = this.on.arrive({ hero: meta.hero | 0, name: cleanName(meta.name), resume: !!meta.resume });
+            const hi = this.on.arrive({ hero: meta.hero | 0, name: cleanName(meta.name), resume: !!meta.resume, meta: meta.meta });
             if (!hi) { c.send({ t: 'full' }); setTimeout(() => c.close(), 800); return; }
             c.g.slot = hi.slot; this.guests.add(c); c.send(hi);
          });
