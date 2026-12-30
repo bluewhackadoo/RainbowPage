@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>fsociety DEFENSE — Hack the Grid</title>
+<style>
+  :root{
+    --bg:#050a05; --panel:#0a140a; --green:#33ff66; --dim:#1a8f3c;
+    --amber:#ffb000; --red:#ff3355; --cyan:#33ffee;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{
+    background:var(--bg); color:var(--green);
+    font-family:"Courier New",Courier,monospace;
+    display:flex; flex-direction:column; align-items:center; min-height:100vh;
+    padding:12px;
+    background-image:repeating-linear-gradient(0deg, rgba(0,255,70,.03) 0 1px, transparent 1px 3px);
+  }
+  h1{
+    font-size:22px; letter-spacing:3px; margin:4px 0 2px;
+    text-shadow:0 0 8px var(--green);
+  }
+  h1 span{color:var(--red); text-shadow:0 0 8px var(--red);}
+  #sub{font-size:11px; color:var(--dim); margin-bottom:8px;}
+  #wrap{display:flex; gap:10px; align-items:flex-start;}
+  canvas{
+    background:#04120a; border:1px solid var(--dim);
+    box-shadow:0 0 18px rgba(51,255,102,.25); cursor:crosshair;
+  }
+  #panel{
+    width:230px; background:var(--panel); border:1px solid var(--dim);
+    padding:10px; font-size:12px;
+  }
+  .stat{display:flex; justify-content:space-between; margin-bottom:3px;}
+  .stat b{color:#fff;}
+  hr{border-color:var(--dim); margin:8px 0;}
+  .tower-btn{
+    display:block; width:100%; text-align:left; margin:5px 0; padding:6px 8px;
+    background:#071f0e; color:var(--green); border:1px solid var(--dim);
+    font-family:inherit; font-size:12px; cursor:pointer;
+  }
+  .tower-btn:hover{background:#0d3318;}
+  .tower-btn.sel{border-color:#fff; background:#124222; box-shadow:0 0 8px rgba(51,255,102,.6);}
+  .tower-btn .c{float:right; color:var(--amber);}
+  .tower-btn small{display:block; color:var(--dim); font-size:10px;}
+  button.big{
+    width:100%; margin-top:10px; padding:8px; font-family:inherit; font-size:14px;
+    background:var(--red); color:#fff; border:none; cursor:pointer; letter-spacing:2px;
+  }
+  button.big:hover{background:#ff5577;}
+  button.big:disabled{background:#333; color:#777; cursor:default;}
+  #log{
+    height:120px; overflow:hidden; font-size:10px; line-height:1.5; color:var(--dim);
+    margin-top:8px; word-wrap:break-word;
+  }
+  #log .q{color:var(--cyan);}
+  #help{max-width:1180px; font-size:11px; color:var(--dim); margin-top:8px; text-align:center;}
+  #overlay{
+    position:fixed; inset:0; display:none; align-items:center; justify-content:center;
+    background:rgba(0,0,0,.85); z-index:10; text-align:center;
+  }
+  #overlay .box{border:1px solid var(--dim); padding:30px 50px; background:var(--panel);}
+  #overlay h2{font-size:28px; margin-bottom:10px; text-shadow:0 0 10px currentColor;}
+</style>
+</head>
+<body>
+<h1>fsociety <span>DEFENSE</span></h1>
+<div id="sub">// hello, operator? the grid is under attack. protect the mainframe.</div>
+<div id="wrap">
+  <canvas id="game" width="900" height="600"></canvas>
+  <div id="panel">
+    <div class="stat"><span>SECTOR</span><b id="levelName">1 / 3</b></div>
+    <div class="stat"><span>CRYPTO ₿</span><b id="money">120</b></div>
+    <div class="stat"><span>INTEGRITY</span><b id="lives">20</b></div>
+    <div class="stat"><span>WAVE</span><b id="wave">0 / 15</b></div>
+    <div class="stat"><span>THREATS DOWN</span><b id="kills">0</b></div>
+    <hr>
+    <div style="color:#fff;letter-spacing:1px">DEPLOY AGENT:</div>
+    <div id="towerBtns"></div>
+    <hr>
+    <div id="selInfo" style="min-height:52px; color:var(--dim)">Select a tower type, then click an empty cell to build. Click a placed tower to sell it back (50%).</div>
+    <button class="big" id="startBtn">RUN ATTACK_</button>
+    <button class="tower-btn" id="muteBtn" style="text-align:center;margin-top:6px">SOUND: ON</button>
+    <div id="log"><div>&gt; booting fsociety node...</div><div>&gt; connection established.</div><div class="q">&gt; "We are nobody and everyone. We are the innocent." — Mr. Robot</div></div>
+  </div>
+</div>
+<div id="help">Build on the dark cells — enemies travel the green data stream. Sell towers for 50%. Survive 15 waves of corporate malware.</div>
+
+<div id="overlay"><div class="box" id="ovBody"></div></div>
+
+<script>
+"use strict";
+const cv = document.getElementById("game"), ctx = cv.getContext("2d");
+const CELL = 50, COLS = 18, ROWS = 12;
+
+// ---------- levels (grid-coord paths) ----------
+const LEVELS=[
+ {name:"SECTOR 1: THE GRID",      waves:8,  way:[[-1,2],[4,2],[4,6],[8,6],[8,1],[13,1],[13,9],[6,9],[6,4],[1,4],[1,10],[11,10],[11,7],[16,7],[16,10],[19,10]]},
+ {name:"SECTOR 2: THE DARK WEB",  waves:10, way:[[-1,9],[2,9],[2,2],[6,2],[6,7],[10,7],[10,1],[14,1],[14,10],[19,10]]},
+ {name:"SECTOR 3: THE MAINFRAME", waves:12, way:[[-1,1],[15,1],[15,4],[2,4],[2,7],[15,7],[15,10],[19,10]]},
+];
+let pathCells=new Set(), waypoints=[];
+
+// ---------- sound fx (Web Audio, generated on the fly) ----------
+let audioCtx=null, muted=false;
+function ac(){
+  if(!audioCtx){ try{ audioCtx=new (window.AudioContext||window.webkitAudioContext)(); }catch(e){ return null; } }
+  if(audioCtx.state==="suspended") audioCtx.resume();
+  return audioCtx;
+}
+function beep(freq,dur,type,vol,slide){
+  if(muted)return; const c=ac(); if(!c)return;
+  const t0=c.currentTime, o=c.createOscillator(), g=c.createGain();
+  o.type=type||"square";
+  o.frequency.setValueAtTime(freq,t0);
+  if(slide) o.frequency.exponentialRampToValueAtTime(Math.max(1,slide),t0+dur);
+  g.gain.setValueAtTime(vol||0.06,t0);
+  g.gain.exponentialRampToValueAtTime(0.0001,t0+dur);
+  o.connect(g); g.connect(c.destination);
+  o.start(t0); o.stop(t0+dur+0.02);
+}
+function boom(dur,vol){ // filtered noise burst for explosions
+  if(muted)return; const c=ac(); if(!c)return;
+  const t0=c.currentTime, len=Math.floor(c.sampleRate*dur), buf=c.createBuffer(1,len,c.sampleRate), d=buf.getChannelData(0);
+  for(let i=0;i<len;i++) d[i]=(Math.random()*2-1)*(1-i/len);
+  const src=c.createBufferSource(); src.buffer=buf;
+  const f=c.createBiquadFilter(); f.type="lowpass"; f.frequency.value=900;
+  const g=c.createGain(); g.gain.setValueAtTime(vol,t0); g.gain.exponentialRampToValueAtTime(0.0001,t0+dur);
+  src.connect(f); f.connect(g); g.connect(c.destination); src.start(t0);
+}
+const lastSfx={};
+function thr(k,ms){ const n=performance.now(); if(lastSfx[k]&&n-lastSfx[k]<ms)return false; lastSfx[k]=n; return true; }
+const sfx={
+  click:()=>beep(700,0.05,"square",0.03),
+  shoot:()=>{ if(thr("shoot",70)) beep(900,0.07,"square",0.025,500); },
+  hit:()=>{ if(thr("hit",60)) beep(200,0.05,"sawtooth",0.03,120); },
+  kill:()=>{ if(thr("kill",80)){ beep(140,0.22,"sawtooth",0.06,40); boom(0.12,0.05); } },
+  splash:()=>{ if(thr("splash",100)) boom(0.2,0.07); },
+  place:()=>{ beep(392,0.07,"square",0.05); setTimeout(()=>beep(587,0.09,"square",0.05),80); },
+  sell:()=>beep(300,0.12,"triangle",0.05,150),
+  wave:()=>{ beep(196,0.14,"square",0.06); setTimeout(()=>beep(196,0.14,"square",0.06),170); setTimeout(()=>beep(294,0.22,"square",0.06),340); },
+  leak:()=>beep(150,0.4,"sawtooth",0.08,60),
+  win:()=>{ [523,659,784,1047].forEach((f,i)=>setTimeout(()=>beep(f,0.22,"square",0.06),i*150)); },
+  lose:()=>{ [392,311,247,156].forEach((f,i)=>setTimeout(()=>beep(f,0.3,"sawtooth",0.07,f*0.7),i*200)); },
+};
+
+// ---------- towers ----------
+const TOWERS = [
+ {id:"neo", name:"Neo", movie:"The Matrix", cost:50, dmg:8, rate:0.9, range:110, color:"#111", proj:"#fff",
+  quote:["I know kung fu.","He is The One.","Dodge this."], desc:"Fast single-target bullets"},
+ {id:"acidburn", name:"Acid Burn", movie:"Hackers", cost:80, dmg:5, rate:0.7, range:95, color:"#c020c0", proj:"#ff66ff", splash:45,
+  quote:["Toke and give a hooter!","Fight for your right to party!","Hack the Planet!"], desc:"Splash damage AoE"},
+ {id:"prince", name:"Prince", movie:"Hackers", cost:70, dmg:6, rate:0.5, range:130, color:"#ff8000", proj:"#ffcc00",
+  quote:["Give me phreakers, hack the grid.","I'm a cop... or I used to be.","Whoa!"], desc:"Long range, slow rate"},
+ {id:"elliot", name:"Elliot", movie:"Mr. Robot", cost:120, dmg:30, rate:0.45, range:150, color:"#222", proj:"#ff3355", slow:{f:0.5,t:2},
+  quote:["Hello, operator?","Stay in the code.","It's the exact opposite of the truth."], desc:"Big damage + slows malware"},
+ {id:"crash", name:"Crash Override", movie:"Hackers", cost:160, dmg:14, rate:0.8, range:120, color:"#00c0a0", proj:"#33ffee", chain:3,
+  quote:["Turtles all the way down.","You can't handle the truth.","Zero Cool is my co-pilot."], desc:"Chains between 3 targets"},
+];
+
+// ---------- enemies ----------
+const ENEMIES = {
+  packet:  {hp:22,  spd:55,  r:8,  bounty:6,  color:"#33ff66", label:"PKT"},
+  trojan:  {hp:60,  spd:38,  r:11, bounty:12, color:"#ffb000", label:"TRJ"},
+  virus:   {hp:34,  spd:75,  r:7,  bounty:9,  color:"#ff33ff", label:"VRS"},
+  tracer:  {hp:150, spd:30,  r:13, bounty:25, color:"#ff5533", label:"TCE"},
+  firewall:{hp:1200,spd:22,  r:20, bounty:200,color:"#ff0000", label:"FW!"},
+};
+const WAVES = [
+ [["packet",8]],
+ [["packet",12]],
+ [["packet",8],["virus",6]],
+ [["trojan",8],["packet",8]],
+ [["virus",14],["packet",10]],
+ [["trojan",10],["virus",8]],
+ [["packet",20],["tracer",4]],
+ [["trojan",14],["tracer",6]],
+ [["virus",24],["trojan",8]],
+ [["tracer",12],["trojan",10]],
+ [["packet",30],["virus",20]],
+ [["trojan",18],["tracer",10]],
+ [["tracer",16],["virus",20],["packet",15]],
+ [["trojan",24],["tracer",14]],
+ [["firewall",1],["tracer",10],["trojan",12]],
+];
+
+// ---------- state ----------
+let money=120, lives=20, kills=0, waveIdx=0, running=false, gameOver=false;
+let towers=[], enemies=[], projectiles=[], particles=[], quotes=[], spawnQueue=[], spawnTimer=0;
+let selectedTower=null, selectedBuilt=null, hoverCell=null, tick=0;
+let levelIdx=0, unlocked=0;
+
+// ---------- UI ----------
+const btnWrap=document.getElementById("towerBtns");
+TOWERS.forEach(t=>{
+  const b=document.createElement("button");
+  b.className="tower-btn"; b.id="tb_"+t.id;
+  b.innerHTML=`<span class="c">₿${t.cost}</span>${t.name} <small>${t.movie} — ${t.desc}</small>`;
+  b.onclick=()=>{ sfx.click(); selectedTower = (selectedTower===t.id)?null:t.id; selectedBuilt=null; refreshSel(); };
+  btnWrap.appendChild(b);
+});
+function refreshSel(){
+  TOWERS.forEach(t=>document.getElementById("tb_"+t.id).classList.toggle("sel",selectedTower===t.id));
+  const info=document.getElementById("selInfo");
+  if(selectedBuilt){
+    const t=TOWERS.find(x=>x.id===selectedBuilt.id);
+    info.innerHTML=`<b style="color:#fff">${t.name}</b> (${t.movie})<br>DPS ~${(t.dmg/t.rate).toFixed(1)} · Range ${t.range}<br><span style="color:var(--red)">click again to sell for ₿${Math.floor(t.cost/2)}</span>`;
+  } else if(selectedTower){
+    const t=TOWERS.find(x=>x.id===selectedTower);
+    info.innerHTML=`Placing <b style="color:#fff">${t.name}</b><br><i>"${t.quote[0]}"</i><br>Click an empty dark cell.`;
+  } else {
+    info.textContent="Select a tower type, then click an empty cell to build. Click a placed tower to sell it back (50%).";
+  }
+}
+function log(msg,cls){
+  const el=document.getElementById("log"), d=document.createElement("div");
+  if(cls)d.className=cls; d.textContent="> "+msg; el.appendChild(d);
+  while(el.children.length>9)el.removeChild(el.firstChild);
+  el.scrollTop=el.scrollHeight;
+}
+function hud(){
+  document.getElementById("money").textContent=money;
+  document.getElementById("lives").textContent=lives;
+  document.getElementById("wave").textContent=waveIdx+" / "+LEVELS[levelIdx].waves;
+  document.getElementById("levelName").textContent=(levelIdx+1)+" / "+LEVELS.length;
+  document.getElementById("kills").textContent=kills;
+}
+
+document.getElementById("startBtn").onclick=()=>{
+  if(running||gameOver)return;
+  if(waveIdx>=LEVELS[levelIdx].waves)return;
+  sfx.click();
+  const w=WAVES[waveIdx]; waveIdx++;
+  spawnQueue=[];
+  w.forEach(([type,n])=>{for(let i=0;i<n;i++)spawnQueue.push(type);});
+  // interleave a bit
+  spawnQueue.sort(()=>Math.random()-0.5);
+  spawnTimer=0; running=true;
+  document.getElementById("startBtn").disabled=true;
+  sfx.wave();
+  log("wave "+waveIdx+" launched. They're tracing the mainframe!");
+  if(waveIdx===WAVES.length)log("WARNING: corporate FIREWALL detected.","q");
+};
+
+// ---------- input ----------
+cv.addEventListener("mousemove",e=>{
+  const r=cv.getBoundingClientRect();
+  hoverCell={x:Math.floor((e.clientX-r.left)/CELL), y:Math.floor((e.clientY-r.top)/CELL)};
+});
+cv.addEventListener("mouseleave",()=>hoverCell=null);
+cv.addEventListener("click",e=>{
+  if(gameOver)return;
+  const r=cv.getBoundingClientRect();
+  const cx=Math.floor((e.clientX-r.left)/CELL), cy=Math.floor((e.clientY-r.top)/CELL);
+  if(cx<0||cy<0||cx>=COLS||cy>=ROWS)return;
+  const existing=towers.findIndex(t=>t.cx===cx&&t.cy===cy);
+  if(existing>=0){
+    const t=towers[existing], def=TOWERS.find(x=>x.id===t.id);
+    if(selectedBuilt&&selectedBuilt.cx===cx&&selectedBuilt.cy===cy){
+      sfx.sell(); money+=Math.floor(def.cost/2); towers.splice(existing,1);
+      log(def.name+" disconnected. ₿"+Math.floor(def.cost/2)+" refunded.");
+      selectedBuilt=null;
+    } else { selectedBuilt=t; selectedTower=null; }
+    refreshSel(); hud(); return;
+  }
+  selectedBuilt=null;
+  if(!selectedTower)return;
+  if(pathCells.has(cx+","+cy)){ log("cannot build on the data stream, fool.","q"); return; }
+  const def=TOWERS.find(x=>x.id===selectedTower);
+  if(money<def.cost){ log("insufficient crypto. do some 419s, kid.","q"); return; }
+  money-=def.cost;
+  towers.push({id:def.id, cx, cy, x:cx*CELL+CELL/2, y:cy*CELL+CELL/2, cd:0, angle:0, flash:0});
+  sfx.place();
+  log(def.name+" deployed: \""+def.quote[Math.floor(Math.random()*def.quote.length)]+"\"","q");
+  hud();
+});
+
+// ---------- enemies ----------
+function spawnEnemy(type){
+  const d=ENEMIES[type];
+  const scale=(1+waveIdx*0.12)*(1+levelIdx*0.4);
+  enemies.push({type, hp:d.hp*scale, maxhp:d.hp*scale, spd:d.spd, r:d.r, bounty:d.bounty,
+    color:d.color, label:d.label, wp:0, x:waypoints[0].x, y:waypoints[0].y, slowT:0, slowF:1, wob:Math.random()*6.28});
+}
+function showOverlay(html){
+  document.getElementById("ovBody").innerHTML=html;
+  document.getElementById("overlay").style.display="flex";
+}
+function hideOverlay(){ document.getElementById("overlay").style.display="none"; }
+function levelSelect(){
+  let btns="";
+  LEVELS.forEach((L,i)=>{
+    const locked=i>unlocked;
+    btns+='<button class="tower-btn" style="width:auto;display:inline-block;margin:6px"'+(locked?' disabled':'')+' onclick="pickLevel('+i+')">'+(locked?"🔒 ":"")+L.name+'<small>'+(locked?"clear the previous sector":L.waves+" waves · enemy HP ×"+(1+i*0.4).toFixed(1))+'</small></button>';
+  });
+  showOverlay('<h2 style="color:var(--green)">fsociety DEFENSE</h2>'+
+    '<div style="margin-bottom:14px"><i>"No one makes a move without my permission."<br>— Mr. Robot</i></div>'+
+    '<div style="color:#fff;letter-spacing:2px;margin-bottom:6px">SELECT SECTOR:</div>'+btns+
+    '<div style="color:var(--dim);font-size:11px;margin-top:10px">clear a sector to unlock the next</div>');
+}
+window.pickLevel=function(i){
+  if(i>unlocked)return;
+  sfx.wave(); loadLevel(i); hideOverlay();
+};
+window.nextLevel=function(){ sfx.click(); loadLevel(levelIdx+1); hideOverlay(); };
+window.retryLevel=function(){ sfx.click(); loadLevel(levelIdx); hideOverlay(); };
+function loadLevel(i){
+  levelIdx=i;
+  const L=LEVELS[i];
+  pathCells=new Set();
+  for(let k=0;k<L.way.length-1;k++){
+    let [x1,y1]=L.way[k],[x2,y2]=L.way[k+1];
+    const dx=Math.sign(x2-x1), dy=Math.sign(y2-y1);
+    let x=x1,y=y1;
+    while(x!==x2||y!==y2){ if(x>=0&&x<COLS&&y>=0&&y<ROWS) pathCells.add(x+","+y); x+=dx; y+=dy; }
+    if(x2>=0&&x2<COLS&&y2>=0&&y2<ROWS) pathCells.add(x2+","+y2);
+  }
+  waypoints=L.way.map(([x,y])=>({x:x*CELL+CELL/2, y:y*CELL+CELL/2}));
+  towers.length=0; enemies.length=0; projectiles.length=0; particles.length=0; quotes.length=0; spawnQueue.length=0;
+  waveIdx=0; spawnTimer=0; running=false; gameOver=false;
+  money=120+i*50; lives=20; kills=0;
+  selectedTower=null; selectedBuilt=null;
+  document.getElementById("startBtn").disabled=false;
+  log("loading "+L.name.toLowerCase()+" ... threat level "+((i+1)*100)+"%.");
+  hud(); refreshSel();
+}
+function endGame(win){
+  running=false;
+  if(win){
+    sfx.win();
+    unlocked=Math.max(unlocked,Math.min(levelIdx+1,LEVELS.length-1));
+    if(levelIdx<LEVELS.length-1){
+      showOverlay('<h2 style="color:var(--green)">LEVEL '+(levelIdx+1)+' CLEARED</h2>'+
+        '<div><i>"Look what we did. Together."</i> — Mr. Robot</div>'+
+        '<div style="margin-top:8px">crypto secured: ₿'+money+'</div>'+
+        '<button class="big" style="width:auto;margin-top:16px" onclick="nextLevel()">NEXT SECTOR_</button>');
+    } else {
+      gameOver=true;
+      showOverlay('<h2 style="color:var(--green)">FSOCIETY WAS HERE</h2>'+
+        '<div>The mainframe survives. All sectors secured.<br><br><i>"Look what we did. Together."<br>"We were nobody. And we were everyone."</i><br>— Mr. Robot</div>'+
+        '<button class="big" style="width:auto;margin-top:16px" onclick="location.reload()">PLAY AGAIN_</button>');
+    }
+  } else {
+    gameOver=true; sfx.lose();
+    showOverlay('<h2 style="color:var(--red)">SYSTEM COMPROMISED</h2>'+
+      '<div>The corporation seized the grid.<br><br><i>"Hello, operator?"</i><br>...no answer.</div>'+
+      '<button class="big" style="width:auto;margin-top:16px" onclick="retryLevel()">RETRY SECTOR_</button>'+
+      '<button class="big" style="width:auto;margin-top:8px;background:#333" onclick="location.reload()">MAIN MENU_</button>');
+  }
+}
+
+// ---------- update ----------
+function update(dt){
+  tick+=dt;
+  // spawn
+  if(running&&spawnQueue.length){
+    spawnTimer-=dt;
+    if(spawnTimer<=0){ spawnEnemy(spawnQueue.shift()); spawnTimer=0.75; }
+  }
+  // enemies
+  for(let i=enemies.length-1;i>=0;i--){
+    const e=enemies[i];
+    if(e.slowT>0)e.slowT-=dt;
+    const spd=e.spd*(e.slowT>0?e.slowF:1);
+    let remaining=spd*dt;
+    while(remaining>0&&e.wp<waypoints.length){
+      const t=waypoints[e.wp], dx=t.x-e.x, dy=t.y-e.y, dist=Math.hypot(dx,dy);
+      if(dist<=remaining){ e.x=t.x; e.y=t.y; e.wp++; remaining-=dist; }
+      else { e.x+=dx/dist*remaining; e.y+=dy/dist*remaining; remaining=0; }
+    }
+    if(e.wp>=waypoints.length){
+      enemies.splice(i,1);
+      sfx.leak();
+      lives-=e.type==="firewall"?20:1;
+      log("malware reached the mainframe! integrity -"+(e.type==="firewall"?20:1),"q");
+      hud();
+      if(lives<=0){ endGame(false); return; }
+    }
+  }
+  // towers
+  for(const t of towers){
+    const def=TOWERS.find(x=>x.id===t.id);
+    t.cd-=dt; if(t.flash>0)t.flash-=dt;
+    // find target: furthest along path within range
+    let best=null,bestProg=-1;
+    for(const e of enemies){
+      const d=Math.hypot(e.x-t.x,e.y-t.y);
+      if(d<=def.range){ const prog=e.wp*10000-d; if(prog>bestProg){bestProg=prog;best=e;} }
+    }
+    if(best){
+      t.angle=Math.atan2(best.y-t.y,best.x-t.x);
+      if(t.cd<=0){
+        t.cd=def.rate; t.flash=0.15; sfx.shoot();
+        if(def.chain){
+          // chain lightning: hit best + nearest others
+          let targets=[best], cur=best;
+          for(let c=0;c<def.chain-1;c++){
+            let nxt=null,nd=1e9;
+            for(const e of enemies){ if(targets.includes(e))continue;
+              const d=Math.hypot(e.x-cur.x,e.y-cur.y); if(d<nd&&d<100){nd=d;nxt=e;} }
+            if(!nxt)break; targets.push(nxt); cur=nxt;
+          }
+          for(const e of targets) hurt(e,def);
+          for(let c=0;c<targets.length-1;c++)
+            particles.push({x:targets[c].x,y:targets[c].y,x2:targets[c+1].x,y2:targets[c+1].y,t:0.15,type:"zap"});
+        } else if(def.splash){
+          projectiles.push({x:t.x,y:t.y,target:best,def,t:0});
+        } else {
+          projectiles.push({x:t.x,y:t.y,target:best,def,t:0});
+        }
+        if(Math.random()<0.08)
+          quotes.push({x:t.x,y:t.y-18,txt:def.quote[Math.floor(Math.random()*def.quote.length)],t:2.2});
+      }
+    }
+  }
+  // projectiles
+  for(let i=projectiles.length-1;i>=0;i--){
+    const p=projectiles[i], def=p.def, tgt=p.target;
+    if(!enemies.includes(tgt)){ projectiles.splice(i,1); continue; }
+    const dx=tgt.x-p.x, dy=tgt.y-p.y, dist=Math.hypot(dx,dy), step=320*dt;
+    if(dist<=step){
+      if(def.splash){
+        sfx.splash();
+        for(const e of enemies) if(Math.hypot(e.x-tgt.x,e.y-tgt.y)<=def.splash) hurt(e,def);
+        for(let k=0;k<8;k++)particles.push({x:tgt.x,y:tgt.y,vx:(Math.random()-.5)*120,vy:(Math.random()-.5)*120,t:0.4,color:def.proj});
+      } else { sfx.hit(); hurt(tgt,def); }
+      projectiles.splice(i,1);
+    } else { p.x+=dx/dist*step; p.y+=dy/dist*step; }
+  }
+  // particles & quotes
+  for(let i=particles.length-1;i>=0;i--){
+    const p=particles[i]; p.t-=dt;
+    if(p.vx){p.x+=p.vx*dt;p.y+=p.vy*dt;}
+    if(p.t<=0)particles.splice(i,1);
+  }
+  for(let i=quotes.length-1;i>=0;i--){ quotes[i].t-=dt; quotes[i].y-=12*dt; if(quotes[i].t<=0)quotes.splice(i,1); }
+  // wave done?
+  if(running&&!spawnQueue.length&&!enemies.length){
+    running=false;
+    document.getElementById("startBtn").disabled=false;
+    const bonus=20+waveIdx*5; money+=bonus; hud();
+    log("wave "+waveIdx+" cleared. bounty +₿"+bonus+". stay in the code.","q");
+    if(waveIdx>=LEVELS[levelIdx].waves){ endGame(true); return; }
+  }
+}
+function hurt(e,def){
+  if(def.slow){ e.slowT=def.slow.t; e.slowF=def.slow.f; }
+  e.hp-=def.dmg;
+  if(e.hp<=0){
+    const idx=enemies.indexOf(e); if(idx<0)return;
+    enemies.splice(idx,1);
+    sfx.kill();
+    money+=e.bounty; kills++; hud();
+    for(let k=0;k<6;k++)particles.push({x:e.x,y:e.y,vx:(Math.random()-.5)*140,vy:(Math.random()-.5)*140,t:0.5,color:e.color});
+    particles.push({x:e.x,y:e.y-10,txt:"+₿"+e.bounty,t:0.8});
+    if(e.type==="firewall") log("FIREWALL BREACHED. we are done here.","q");
+  }
+}
+
+// ---------- draw ----------
+function draw(){
+  ctx.clearRect(0,0,cv.width,cv.height);
+  // grid
+  ctx.strokeStyle="rgba(26,143,60,.15)";
+  for(let x=0;x<=COLS;x++){ctx.beginPath();ctx.moveTo(x*CELL,0);ctx.lineTo(x*CELL,ROWS*CELL);ctx.stroke();}
+  for(let y=0;y<=ROWS;y++){ctx.beginPath();ctx.moveTo(0,y*CELL);ctx.lineTo(COLS*CELL,y*CELL);ctx.stroke();}
+  // path
+  ctx.lineWidth=CELL*0.72; ctx.strokeStyle="#0c2a14"; ctx.lineJoin="round"; ctx.lineCap="round";
+  ctx.beginPath(); ctx.moveTo(waypoints[0].x,waypoints[0].y);
+  for(let i=1;i<waypoints.length;i++)ctx.lineTo(waypoints[i].x,waypoints[i].y);
+  ctx.stroke();
+  ctx.lineWidth=1; ctx.strokeStyle="rgba(51,255,102,.35)";
+  ctx.setLineDash([8,10]); ctx.lineDashOffset=-tick*40;
+  ctx.beginPath(); ctx.moveTo(waypoints[0].x,waypoints[0].y);
+  for(let i=1;i<waypoints.length;i++)ctx.lineTo(waypoints[i].x,waypoints[i].y);
+  ctx.stroke(); ctx.setLineDash([]);
+  // mainframe
+  const mp=waypoints[waypoints.length-1];
+  ctx.fillStyle="#0a140a"; ctx.strokeStyle="var(--red)";
+  ctx.fillRect(mp.x-26,mp.y-26,46,52);
+  ctx.strokeRect(mp.x-26,mp.y-26,46,52);
+  ctx.fillStyle=lives>5?"#33ff66":"#ff3355"; ctx.font="9px Courier New"; ctx.textAlign="center";
+  ctx.fillText("MAIN-",mp.x-3,mp.y-6); ctx.fillText("FRAME",mp.x-3,mp.y+4); ctx.fillText("▣",mp.x-3,mp.y+16);
+  // hover
+  if(hoverCell&&selectedTower){
+    const {x,y}=hoverCell, ok=!pathCells.has(x+","+y)&&!towers.some(t=>t.cx===x&&t.cy===y);
+    const def=TOWERS.find(t=>t.id===selectedTower);
+    ctx.fillStyle=ok?"rgba(51,255,102,.15)":"rgba(255,51,85,.2)";
+    ctx.fillRect(x*CELL,y*CELL,CELL,CELL);
+    if(ok){
+      ctx.strokeStyle="rgba(51,255,102,.4)";
+      ctx.beginPath(); ctx.arc(x*CELL+CELL/2,y*CELL+CELL/2,def.range,0,6.283); ctx.stroke();
+    }
+  }
+  // towers
+  for(const t of towers){
+    const def=TOWERS.find(x=>x.id===t.id);
+    const sel=selectedBuilt&&selectedBuilt.cx===t.cx&&selectedBuilt.cy===t.cy;
+    if(sel){
+      ctx.strokeStyle="rgba(255,255,255,.5)";
+      ctx.beginPath(); ctx.arc(t.x,t.y,def.range,0,6.283); ctx.stroke();
+    }
+    ctx.fillStyle=def.color; ctx.strokeStyle=def.proj;
+    ctx.beginPath(); ctx.arc(t.x,t.y,15,0,6.283); ctx.fill(); ctx.stroke();
+    // barrel
+    ctx.save(); ctx.translate(t.x,t.y); ctx.rotate(t.angle);
+    ctx.fillStyle=def.proj; ctx.fillRect(8,-3,14,6); ctx.restore();
+    if(t.flash>0){
+      ctx.fillStyle="rgba(255,255,255,"+(t.flash*4)+")";
+      ctx.beginPath(); ctx.arc(t.x+Math.cos(t.angle)*20,t.y+Math.sin(t.angle)*20,5,0,6.283); ctx.fill();
+    }
+    ctx.fillStyle="#fff"; ctx.font="9px Courier New"; ctx.textAlign="center";
+    ctx.fillText(t.id==="crash"?"C/O":def.name.slice(0,4).toUpperCase(),t.x,t.y+26);
+  }
+  // enemies
+  for(const e of enemies){
+    e.wob+=0.15;
+    const jx=e.type==="virus"?Math.sin(e.wob)*3:0;
+    ctx.fillStyle=e.color;
+    ctx.beginPath(); ctx.arc(e.x+jx,e.y,e.r,0,6.283); ctx.fill();
+    if(e.slowT>0){ ctx.strokeStyle="#33ffee"; ctx.beginPath(); ctx.arc(e.x+jx,e.y,e.r+3,0,6.283); ctx.stroke(); }
+    ctx.fillStyle="#000"; ctx.font="bold "+(e.r)+"px Courier New"; ctx.textAlign="center";
+    ctx.fillText(e.label[0],e.x+jx,e.y+e.r*0.38);
+    // hp bar
+    const w=e.r*2.2;
+    ctx.fillStyle="#222"; ctx.fillRect(e.x-w/2,e.y-e.r-8,w,4);
+    ctx.fillStyle=e.hp/e.maxhp>0.4?"#33ff66":"#ff3355";
+    ctx.fillRect(e.x-w/2,e.y-e.r-8,w*Math.max(0,e.hp/e.maxhp),4);
+  }
+  // projectiles
+  for(const p of projectiles){
+    ctx.fillStyle=p.def.proj;
+    ctx.beginPath(); ctx.arc(p.x,p.y,4,0,6.283); ctx.fill();
+  }
+  // particles
+  for(const p of particles){
+    if(p.type==="zap"){
+      ctx.strokeStyle="rgba(51,255,238,"+(p.t*6)+")"; ctx.lineWidth=2;
+      ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(p.x2,p.y2); ctx.stroke(); ctx.lineWidth=1;
+    } else if(p.txt){
+      ctx.fillStyle="rgba(255,176,0,"+Math.min(1,p.t*2)+")"; ctx.font="12px Courier New"; ctx.textAlign="center";
+      ctx.fillText(p.txt,p.x,p.y);
+    } else {
+      ctx.fillStyle=p.color; ctx.globalAlpha=Math.max(0,p.t*2);
+      ctx.fillRect(p.x-2,p.y-2,4,4); ctx.globalAlpha=1;
+    }
+  }
+  // floating quotes
+  for(const q of quotes){
+    ctx.fillStyle="rgba(51,255,238,"+Math.min(1,q.t)+")";
+    ctx.font="italic 11px Courier New"; ctx.textAlign="center";
+    ctx.fillText('"'+q.txt+'"',q.x,q.y);
+  }
+}
+
+// ---------- loop ----------
+let last=performance.now();
+function loop(now){
+  const dt=Math.min(0.05,(now-last)/1000); last=now;
+  if(!gameOver)update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+document.getElementById("muteBtn").onclick=function(){ muted=!muted; this.textContent=muted?"SOUND: OFF":"SOUND: ON"; if(!muted)sfx.click(); };
+loadLevel(0);
+levelSelect();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
