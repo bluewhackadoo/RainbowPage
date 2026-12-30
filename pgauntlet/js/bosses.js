@@ -1,6 +1,6 @@
 // pGAUNTLET: the three bosses besides Death (who is in characters.js), and everything the four of them throw at you.
 import * as T from 'three';
-import { TAU, lerp, part, box, ball, cyl, cone, torus, plate, loft, sheet, tube, orb, fuse, both, bump, tuft, CLOTH, LEATHER, STEEL, SKIN, STONE, GILT, RUST } from './characters.js';
+import { TAU, part, box, ball, cyl, cone, torus, plate, loft, sheet, tube, orb, fuse, both, bump, CLOTH, STEEL, SKIN, STONE, GILT, RUST } from './characters.js';
 
 export const BOSS_GLOW = [0xffa040, 0xff5a14, 0xff3355, 0xffe2a0];
 const PI = Math.PI, { sin, cos, max, min, abs } = Math, ease = (a, b, x) => { x = max(0, min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };

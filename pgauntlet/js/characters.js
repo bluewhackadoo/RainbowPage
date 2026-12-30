@@ -8,7 +8,7 @@ export const TAU = Math.PI * 2, lerp = (a, b, k) => a + (b - a) * k;
 const V = new T.Vector3(), M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), SC = new T.Vector3(), PI = Math.PI, { sin, cos, max, min, abs, exp } = Math;
 
 // ---------- surfaces: [kind, metalness, roughness]. The kind picks the fine detail in charMat. ----------
-const PLAIN = [0, .15, .55], CLOTH = [1, 0, .92], LEATHER = [2, 0, .58], STEEL = [3, .9, .45], SKIN = [4, 0, .55], HAIR = [5, 0, .86], WOOD = [6, 0, .68], STONE = [7, 0, .93], MAIL = [8, .8, .42], GILT = [3, .95, .36], RUST = [3, .55, .68];
+const PLAIN = [0, .15, .55], CLOTH = [1, 0, .92], LEATHER = [2, 0, .58], STEEL = [3, .9, .45], SKIN = [4, 0, .55], HAIR = [5, 0, .86], WOOD = [6, 0, .68], STONE = [7, 0, .93], GILT = [3, .95, .36], RUST = [3, .55, .68];
 
 // ---------- shapes ----------
 let detail = 1; // below 1 builds lighter models for phones
