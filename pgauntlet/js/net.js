@@ -97,4 +97,4 @@ export class Net {
    announce() { if (this.probes.length) { const i = this.on.info(); for (const c of this.probes) if (c.open) c.send(i); } }
    leave() { this.stopScan(); const h = this.host; this.host = null; h?.close(); this.hostPeer?.destroy(); this.hostPeer = null; this.guests.clear(); this.probes = []; this.anon?.destroy(); this.anon = null; }
 }
-export const cleanName = n => String(n || '').replace(/[^\p{L}\p{N} _.'-]/gu, '').trim().slice(0, 12);
+export const cleanName = n => String(n || '').replace(/[^\p{L}\p{N} _.'-]/gu, '').trim().slice(0, 16);
