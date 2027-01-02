@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Oathwatch</title>
+<meta name="description" content="An open-world medieval soldier’s life. Serve the Watch, earn your rank, and retake the silent bells with sword, shield, spear and bow. Free, in your browser.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="HiYallDoin BBQ">
+<meta property="og:title" content="Oathwatch">
+<meta property="og:description" content="An open-world medieval soldier’s life. Serve the Watch, earn your rank, and retake the silent bells with sword, shield, spear and bow. Free, in your browser.">
+<meta property="og:url" content="https://y0h.co/oathwatch/">
+<meta property="og:image" content="https://y0h.co/oathwatch/share.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A mounted soldier of the Watch looking over a river valley and mountains at dusk, under the Oathwatch title">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Oathwatch">
+<meta name="twitter:description" content="An open-world medieval soldier’s life. Serve the Watch, earn your rank, and retake the silent bells with sword, shield, spear and bow. Free, in your browser.">
+<meta name="twitter:image" content="https://y0h.co/oathwatch/share.jpg">
+<style>
+:root{--ink:#efe6d2;--dim:#b9ad94;--gold:#d9a04a;--red:#c8452e;--bg:rgba(20,17,12,.86);--f:"Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+*{box-sizing:border-box;margin:0}[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden;background:#15130f;color:var(--ink);font:17px/1.45 var(--f);touch-action:none;user-select:none;-webkit-user-select:none}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+#title{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:0 0 9vh 7vw;background:linear-gradient(90deg,rgba(12,10,7,.72),rgba(12,10,7,.12) 55%,transparent)}
+#title h1{font-size:clamp(52px,10vw,132px);font-weight:400;line-height:.95;letter-spacing:-.01em;text-shadow:0 2px 30px rgba(0,0,0,.5)}
+#title p{max-width:34em;color:#ddd2bb;margin:.9em 0 1.4em;text-shadow:0 1px 8px #000;padding-right:6vw}
+.go{display:block;font-size:24px;padding:.3em 0;text-align:left;text-shadow:0 1px 8px #000}.go:hover{color:var(--gold)}.go small{font-size:15px;color:var(--dim)}
+#hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.9)}
+#bars{position:absolute;left:max(26px,env(safe-area-inset-left));bottom:26px;width:min(270px,42vw)}
+.bar{height:9px;background:rgba(0,0,0,.5);margin-top:7px;position:relative;box-shadow:0 0 0 1px rgba(239,230,210,.22)}.bar i{position:absolute;inset:0;transform-origin:0 50%;background:var(--red)}.bar.st i{background:#7f9a4b}.bar.wp{height:4px}.bar.wp i{background:#a9b2b8}
+#arms{font-size:15px;color:var(--dim)}#arms b{color:var(--ink);font-weight:400;font-size:17px}
+#compass{position:absolute;top:16px;left:50%;width:min(460px,64vw);height:46px;margin-left:calc(min(460px,64vw)/-2);overflow:hidden;-webkit-mask:linear-gradient(90deg,transparent,#000 18%,#000 82%,transparent);mask:linear-gradient(90deg,transparent,#000 18%,#000 82%,transparent)}
+#compass span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap;font-size:16px}#compass .pl{top:23px;font-size:14px;color:#ddd2bb}#compass .m{color:var(--gold)}#compass .e{color:#ff6a4a}
+#foe{position:absolute;top:70px;left:50%;transform:translateX(-50%);text-align:center;width:min(260px,50vw);font-size:16px}
+#ret{position:absolute;left:50%;top:50%;width:0;height:0}#dot{position:absolute;left:-2px;top:-2px;width:4px;height:4px;border-radius:50%;background:rgba(255,255,255,.75)}
+.dir{position:absolute;left:-15px;top:-15px;width:30px;height:30px;opacity:0;transition:opacity .08s}.dir path{fill:none;stroke:#fff;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 2px #000)}.dir.my{opacity:.6}.dir.in{opacity:1}.dir.in path{stroke:#ff5a34;stroke-width:6}.dir.now path{stroke:#fff3c0;stroke-width:8}
+#use{position:absolute;left:50%;top:63%;transform:translateX(-50%);white-space:nowrap}#use kbd,kbd{font:inherit;font-size:.9em;border:1px solid currentColor;border-radius:3px;padding:0 .42em;margin-right:.35em}
+#log{position:absolute;right:max(26px,env(safe-area-inset-right));bottom:26px;width:min(340px,46vw);text-align:right;font-size:16px}#log div{animation:f 6.5s forwards;margin-top:4px}#log .good{color:#e9c27a}#log .warn{color:#ff9a7c}#log .tip{color:#c7d6e0}@keyframes f{0%,80%{opacity:1}100%{opacity:0}}
+#place{position:absolute;top:19%;left:0;right:0;text-align:center;font-size:clamp(30px,5vw,52px);opacity:0;transition:opacity 1.2s}#place.on{opacity:1}#place small{display:block;font-size:17px;color:#ddd2bb}
+#task{position:absolute;left:max(26px,env(safe-area-inset-left));top:24px;max-width:min(290px,34vw);font-size:15px;color:#ddd2bb}
+.panel{position:fixed;background:var(--bg);box-shadow:0 0 0 1px rgba(217,160,74,.35)}
+#talk{left:50%;bottom:5vh;transform:translateX(-50%);width:min(760px,94vw);padding:20px 26px;max-height:72vh;overflow:auto}#talk h2{font-size:19px;font-weight:400;color:var(--gold)}#talk p{margin:.4em 0 .9em;font-size:18px}
+.opt{display:block;width:100%;text-align:left;padding:.36em .5em;margin-left:-.5em}.opt:hover{background:rgba(217,160,74,.18)}.opt:disabled{opacity:.42;cursor:default;background:none}
+#book{inset:4vh 4vw;padding:22px 26px;overflow:auto;display:grid;grid-template-columns:minmax(260px,1.25fr) 1fr;gap:28px;align-content:start}#book h2{font-weight:400;font-size:24px}#book canvas{width:100%;display:block}#book .row{display:grid;grid-template-columns:1fr 2.2em 90px;gap:10px;align-items:center;padding:3px 0}#book .row .bar{margin:0}#book .row .bar i{background:var(--gold)}#book section{margin-bottom:18px}#book p{color:#d6cab1}
+#pause{left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,92vw);padding:24px 28px;max-height:92vh;overflow:auto}#pause h2{font-weight:400;font-size:28px}#pause dl{display:grid;grid-template-columns:auto 1fr;gap:3px 16px;margin:12px 0;font-size:16px}#pause dt{color:var(--gold)}
+#dead{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:rgba(24,6,3,.5);padding:20px}#dead h2{font-weight:400;font-size:clamp(34px,6vw,64px)}#dead .bar{width:min(320px,70vw);margin:16px auto 22px}
+.btn{padding:.45em 1.1em;box-shadow:0 0 0 1px var(--gold)}.btn:hover{background:rgba(217,160,74,.25)}.btns{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px}
+#touch{position:fixed;inset:0;pointer-events:none}#touch button{position:absolute;pointer-events:auto;width:62px;height:62px;border-radius:50%;background:rgba(20,17,12,.5);box-shadow:0 0 0 1px rgba(239,230,210,.45);font-size:14px;touch-action:none}#touch button.on{background:rgba(217,160,74,.6)}#stick{position:absolute;width:110px;height:110px;border-radius:50%;box-shadow:0 0 0 1px rgba(239,230,210,.4);transform:translate(-50%,-50%)}#stick i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:rgba(239,230,210,.45)}
+.touch #bars{bottom:auto;top:12px;width:30vw}.touch #task{top:92px;font-size:13px}.touch #log{bottom:auto;top:84px;font-size:13px}.touch #use{display:none}
+#err{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:30px}
+@media(max-width:760px){#book{grid-template-columns:1fr}#hud{font-size:15px}#bars{width:36vw}}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0"></canvas>
+<div id="hud" hidden>
+  <div id="task"></div><div id="compass"></div>
+  <div id="foe" hidden><span></span><div class="bar"><i></i></div></div>
+  <div id="ret"><div id="dot"></div><svg class="dir" viewBox="0 0 30 30"><path d="M5 20 15 10 25 20"/></svg><svg class="dir" viewBox="0 0 30 30"><path d="M10 5 20 15 10 25"/></svg><svg class="dir" viewBox="0 0 30 30"><path d="M20 5 10 15 20 25"/></svg><svg class="dir" viewBox="0 0 30 30"><path d="M5 10 15 20 25 10"/></svg></div>
+  <div id="use"></div><div id="place"></div>
+  <div id="bars"><div id="arms"></div><div class="bar wp"><i></i></div><div class="bar st"><i></i></div><div class="bar hp"><i></i></div></div><div id="log" aria-live="polite"></div>
+</div>
+<div id="touch" hidden></div>
+<div id="talk" class="panel" hidden></div><div id="book" class="panel" hidden></div><div id="pause" class="panel" hidden></div><div id="dead" hidden></div>
+<div id="title"><h1 id="name"></h1><p>Three bells have gone silent along the river, and something has come up out of the drowned country. You have a borrowed sword, a bunk in the long house, and a captain who does not know your name yet.</p><div id="start"><span class="go">Raising the land&hellip;</span></div></div>
+<script type="module" src="game.js?v=baf82835"></script>
+</body>
+</html>
