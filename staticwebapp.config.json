@@ -1,5 +1,6 @@
 {
   "routes": [
+    { "route": "/lawn-darts/index.html", "redirect": "/lawn-darts/", "statusCode": 301 },
     { "route": "/pgauntlet/index.html", "redirect": "/pgauntlet/", "statusCode": 301 },
     { "route": "/fsociety_defense/index.html", "redirect": "/fsociety_defense/", "statusCode": 301 },
     { "route": "/MoonVibePatrol/index.html", "redirect": "/MoonVibePatrol/", "statusCode": 301 },
