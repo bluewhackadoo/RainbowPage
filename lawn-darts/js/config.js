@@ -3,7 +3,7 @@
 // Everything here is public, so never put a long-lived TURN password in this file.
 export const CONFIG = { broker: null, iceServers: null };
 // Bump the version when the network format changes, so old tabs don't mix with new ones.
-export const PREFIX = 'y0h-lawndarts-v2-';
+export const PREFIX = 'y0h-lawndarts-v3-';
 // Public yards that Quick Play looks through.
 export const YARD_COUNT = 8;
 // For testing on this computer only: ?broker=9000

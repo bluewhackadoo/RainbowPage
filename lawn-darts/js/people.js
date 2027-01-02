@@ -125,7 +125,7 @@ export function pose(m, a, t, dt, { power = -1, mat = null } = {}) {
    // darts stay where they went in, for the rest of the match
    while (m.stuck.length > a.stuck.length) { const d = m.stuck.pop(); d.parent.remove(d); }
    a.stuck.forEach((q, i) => { let d = m.stuck[i]; if (d && d.q === q.id + q.p + a.id) return; if (d) d.parent.remove(d); d = new T.Mesh(dartGeo(q.c), mat || J.hip.m.material); d.castShadow = true; d.q = q.id + q.p + a.id; const at = q.at || [0, 1.3, .2], dir = B.set(...(q.v || [0, -1, -1])).normalize(), [J0, y0, lo, hi, r] = { head: [J.head, 1.51, .1, .34, .11], leg: [J[at[0] > 0 ? 'legL' : 'legR'], .9, -.5, -.1, .05], arm: [J[at[0] > 0 ? 'armL' : 'armR'], 1.38, -.2, -.02, .03] }[q.p] || [J.torso, .95, .06, .44, .11], h = Math.hypot(at[0], at[2]) || 1, limb = q.p === 'leg' || q.p === 'arm';
-      d.position.set(at[0] / h * r, Math.max(lo, Math.min(hi, at[1] - y0)), at[2] / h * r); if (limb) d.position.x *= .3; d.position.addScaledVector(dir, -.24); d.quaternion.setFromUnitVectors(DOWN, dir); J0.add(d); m.stuck[i] = d; });
+      d.position.set(at[0] / h * r, Math.max(lo, Math.min(hi, at[1] - y0)), at[2] / h * r); if (limb) d.position.x *= .3; d.scale.setScalar(1.25); d.position.addScaledVector(dir, -.31); d.quaternion.setFromUnitVectors(DOWN, dir); J0.add(d); m.stuck[i] = d; });
 }
 
 export function makeDog(mat) {
