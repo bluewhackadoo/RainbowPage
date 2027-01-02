@@ -41,6 +41,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}button
 #use{position:absolute;left:50%;top:63%;transform:translateX(-50%);white-space:nowrap}#use kbd,kbd{font:inherit;font-size:.9em;border:1px solid currentColor;border-radius:3px;padding:0 .42em;margin-right:.35em}
 #log{position:absolute;right:max(26px,env(safe-area-inset-right));bottom:26px;width:min(340px,46vw);text-align:right;font-size:16px}#log div{animation:f 6.5s forwards;margin-top:4px}#log .good{color:#e9c27a}#log .warn{color:#ff9a7c}#log .tip{color:#c7d6e0}@keyframes f{0%,80%{opacity:1}100%{opacity:0}}
 #place{position:absolute;top:19%;left:0;right:0;text-align:center;font-size:clamp(30px,5vw,52px);opacity:0;transition:opacity 1.2s}#place.on{opacity:1}body:has(#talk:not([hidden])) #place{opacity:0;transition:none}#place small{display:block;font-size:17px;color:#ddd2bb}
+#duty{position:absolute;top:104px;left:50%;transform:translateX(-50%);width:min(230px,44vw);text-align:center;font-size:14px;color:#ddd2bb}#duty>div{margin-bottom:6px}
 #task{position:absolute;left:max(26px,env(safe-area-inset-left));top:24px;max-width:min(290px,34vw);font-size:15px;color:#ddd2bb}
 .panel{position:fixed;background:var(--bg);box-shadow:0 0 0 1px rgba(217,160,74,.35)}
 #talk{left:50%;bottom:5vh;transform:translateX(-50%);width:min(760px,94vw);padding:20px 26px;max-height:72vh;overflow:auto}#talk h2{font-size:19px;font-weight:400;color:var(--gold)}#talk p{margin:.4em 0 .9em;font-size:18px}
@@ -50,7 +51,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}button
 #dead{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:rgba(24,6,3,.5);padding:20px}#dead h2{font-weight:400;font-size:clamp(34px,6vw,64px)}#dead .bar{width:min(320px,70vw);margin:16px auto 22px}
 .btn{padding:.45em 1.1em;box-shadow:0 0 0 1px var(--gold)}.btn:hover{background:rgba(217,160,74,.25)}.btns{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px}
 #touch{position:fixed;inset:0;pointer-events:none}#touch button{position:absolute;pointer-events:auto;width:62px;height:62px;border-radius:50%;background:rgba(20,17,12,.5);box-shadow:0 0 0 1px rgba(239,230,210,.45);font-size:14px;touch-action:none}#touch button.on{background:rgba(217,160,74,.6)}#stick{position:absolute;width:110px;height:110px;border-radius:50%;box-shadow:0 0 0 1px rgba(239,230,210,.4);transform:translate(-50%,-50%)}#stick i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:rgba(239,230,210,.45)}
-.touch #bars{bottom:auto;top:12px;width:30vw}.touch #task{top:92px;font-size:13px}.touch #log{bottom:auto;top:84px;font-size:13px}.touch #use{display:none}
+.touch #bars{bottom:auto;top:12px;width:30vw}.touch #task{top:92px;font-size:13px}.touch #duty{top:64px;width:26vw;font-size:12px}.touch #duty .bar{height:5px}@media(orientation:portrait){.touch #compass{top:70px}.touch #task{top:128px}#hud.touch #log,.touch #log#log{top:128px}.touch #duty{top:212px;width:50vw}.touch #place{top:270px}}.touch #log{bottom:auto;top:84px;font-size:13px}.touch #use{display:none}
 #err{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:30px}
 @media(max-width:760px){#book{grid-template-columns:1fr}#hud{font-size:15px}#bars{width:36vw}}
 </style>
@@ -59,7 +60,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}button
 <canvas id="c" tabindex="0"></canvas>
 <div id="hud" hidden>
   <div id="task"></div><div id="compass"></div>
-  <div id="foe" hidden><span></span><div class="bar"><i></i></div></div>
+  <div id="duty"></div><div id="foe" hidden><span></span><div class="bar"><i></i></div></div>
   <div id="ret"><div id="dot"></div><svg class="dir" viewBox="0 0 30 30"><path d="M5 20 15 10 25 20"/></svg><svg class="dir" viewBox="0 0 30 30"><path d="M10 5 20 15 10 25"/></svg><svg class="dir" viewBox="0 0 30 30"><path d="M20 5 10 15 20 25"/></svg><svg class="dir" viewBox="0 0 30 30"><path d="M5 10 15 20 25 10"/></svg></div>
   <div id="use"></div><div id="place"></div>
   <div id="bars"><div id="arms"></div><div class="bar wp"><i></i></div><div class="bar st"><i></i></div><div class="bar hp"><i></i></div></div><div id="log" aria-live="polite"></div>
@@ -67,6 +68,6 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}button
 <div id="touch" hidden></div>
 <div id="talk" class="panel" hidden></div><div id="book" class="panel" hidden></div><div id="pause" class="panel" hidden></div><div id="dead" hidden></div>
 <div id="title"><h1 id="name"></h1><p>Three bells have gone silent along the river, and something has come up out of the drowned country. You have a borrowed sword, a bunk in the long house, and a captain who does not know your name yet.</p><div id="start"><span class="go">Raising the land&hellip;</span></div></div>
-<script type="module" src="game.js?v=b161c9db"></script>
+<script type="module" src="game.js?v=c59ba6e8"></script>
 </body>
 </html>
