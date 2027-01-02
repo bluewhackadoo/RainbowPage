@@ -2,6 +2,9 @@
 export const G = 9.8, LINE = 6.5, LOFT = .84, HAND = 1.35, RING = .62, BULL = .17, NEAR = .75, NERVE = 1.6;
 export const BOUNDS = { x: 8, z0: -11.5, z1: 4 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t, hyp = Math.hypot;
+export const SIDE = .24; // the throwing hand
+// Pull distance, 0 to 1, to power, so the landing spot moves evenly across the lawn
+export const pullToPower = u => (Math.sqrt(38 + clamp(u, 0, 1) * 130) - 6.5) / 8.5;
 export const speedOf = p => 6.5 + clamp(p, 0, 1) * 8.5;
 
 // Everybody at this party is an adult. Even we have a line.
@@ -31,7 +34,7 @@ export const YARDS = [
 
 export const PERKS = {
    extra: { name: 'One for the Road', text: 'One more dart in every yard.', max: 3 },
-   eye: { name: "Dad's Eye", text: 'See much more of the throw before you let go.', max: 1 },
+   eye: { name: "Dad's Eye", text: 'The landing ring allows for the wind.', max: 1 },
    uncle: { name: 'Uncle With a Law Degree', text: 'Drops one lawsuit. He owes you for the boat.', max: 9 },
    hula: { name: 'Hula Hoop', text: 'Every hoop is a quarter bigger.', max: 2 },
    magnet: { name: 'Magnet Tip', text: 'Darts pull toward the hoop on the way down.', max: 2 },
@@ -46,7 +49,7 @@ export const PROPS = { // size, height, points
    gnome: { r: .24, h: .62, pts: 1 }, flamingo: { r: .2, h: 1, pts: 2 }, melon: { r: .42, h: 1.02, pts: 2 }, cooler: { r: .38, h: .5, pts: 1 },
    boombox: { r: .36, h: .62, pts: 1 }, grill: { r: .36, h: 1.1, pts: 2 }, pool: { r: 1.15, h: .35, pts: 1 },
 };
-export const MAXLAW = 3;
+export const MAXLAW = 3, SPREAD = .1;
 
 let uid = 1;
 const actor = o => ({ id: uid++, k: 'p', who: 0, name: '', x: 0, z: 0, f: 0, an: 'idle', at: 0, mx: 0, mz: 0, stuck: [], lost: 0, tape: 0, score: 0, hits: 0, ouch: 0, nerve: 0, bot: 0, hx: 0, hz: 0, go: '', mark: '', seed: Math.random() * 99, ...o });
@@ -99,10 +102,10 @@ function startTurn(S) {
 const setPh = (S, p) => { S.ph = p; S.pt = 0; };
 
 // ---------- throwing ----------
-export function launch(x, z, yaw, p) { const v = speedOf(p), c = Math.cos(LOFT) * v; return { x, y: HAND, z: z - .3, vx: Math.sin(yaw) * c, vy: Math.sin(LOFT) * v, vz: -Math.cos(yaw) * c }; }
+export function launch(x, z, yaw, p) { const v = speedOf(p), c = Math.cos(LOFT) * v; return { x: x + SIDE, y: HAND, z: z - .3, vx: Math.sin(yaw) * c, vy: Math.sin(LOFT) * v, vz: -Math.cos(yaw) * c }; }
 // The throw that lands on a spot, wind included
 export function solve(x0, z0, tx, tz, wind, y = 0) {
-   const dx = tx - x0, dz = z0 - .3 - tz; let yaw = Math.atan2(dx, dz), p = .5;
+   x0 += SIDE; const dx = tx - x0, dz = z0 - .3 - tz; let yaw = Math.atan2(dx, dz), p = .5;
    for (let k = 0; k < 4; k++) {
       let a = 0, b = 1, T = 1; const want = Math.hypot(tx - x0, dz);
       for (let i = 0; i < 18; i++) { p = (a + b) / 2; const v = speedOf(p), vy = Math.sin(LOFT) * v; T = (vy + Math.sqrt(vy * vy + 2 * G * (HAND - y))) / G; if (Math.cos(LOFT) * v * T < want) a = p; else b = p; }
@@ -113,7 +116,7 @@ export function solve(x0, z0, tx, tz, wind, y = 0) {
 export function doThrow(S, yaw, p, q, rnd = Math.random) {
    if (S.ph !== 'aim' || S.left <= 0) return false;
    const A = thrower(S), off = 1 - clamp(+q || 0, 0, 1), g = () => rnd() + rnd() - 1;
-   yaw = clamp(+yaw || 0, -.6, .6) + g() * off * .085; p = clamp((+p || 0) + g() * off * .075, 0, 1);
+   yaw = clamp(+yaw || 0, -.6, .6) + g() * off * SPREAD; p = clamp((+p || 0) + g() * off * SPREAD * .6, 0, 1);
    const d = { id: S.dart++, o: A.id, c: A.slot ?? 0, ...launch(A.x, A.z, yaw, p), st: 'fly', t: 0, q: off < .01 ? 1 : 0 };
    S.darts.push(d); S.left--; A.an = 'throw'; A.at = 0; S.gory = 0; S.victims = 0; S.sued = 0; S.hitIds = []; setPh(S, 'fly');
    const land = predict(S, d); S.ev.push({ k: 'throw', id: d.id, a: A.id, q: d.q, lx: land.x, lz: land.z, T: land.T }); S.land = land;
