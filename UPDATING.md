@@ -48,6 +48,7 @@ Open http://localhost:8000 and check:
 - [ ] Home page looks right at phone (390px) and desktop (1440px) width
 - [ ] The project works with touch as well as keyboard
 - [ ] Changed pGAUNTLET's rules (`sim.js`)? `node pgauntlet/js/sim.test.mjs` prints `ok`
+- [ ] Changed Lawn Darts' rules (`sim.js`)? `node lawn-darts/js/sim.test.mjs` prints `ok`
 
 ## Deploy
 
