@@ -1,7 +1,7 @@
 // Lawn Darts '88: the guests. Jointed bodies built from simple shapes, posed by code.
 import * as T from 'three';
 import { mergeGeometries } from '../lib/three/utils/BufferGeometryUtils.js';
-const C = new T.Color(), M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), A = new T.Vector3(), B = new T.Vector3();
+const C = new T.Color(), M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), A = new T.Vector3(), B = new T.Vector3(), DOWN = new T.Vector3(0, -1, 0);
 // One coloured piece. g brightens it past white, so it glows.
 export function part(geo, color, { p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1], g = 1 } = {}) {
    const o = geo.index ? geo.toNonIndexed() : geo.clone(); o.applyMatrix4(M.compose(A.set(...p), Q.setFromEuler(E.set(...r)), B.set(...s)));
@@ -102,7 +102,7 @@ const P = {};
 export function pose(m, a, t, dt, { power = -1, mat = null } = {}) {
    const J = m.J, s = a.seed || 0, k = Math.min(1, dt * 14), put = (n, x = 0, y = 0, z = 0) => { P[n] = [x, y, z]; };
    const sp = Math.hypot(a.x - m.lx, a.z - m.lz) / Math.max(dt, .004); m.lx = a.x; m.lz = a.z; if (sp < 9) m.walk += Math.min(sp, 4) * dt * 3.4;
-   const br = Math.sin(t * 1.7 + s); let hy = .93, fx = 0, fy = 0, jaw = .25, fz = 0, yaw = a.f;
+   const br = Math.sin(t * 1.7 + s); let hy = .93, tip = 0, fx = 0, fy = 0, jaw = .25, fz = 0, yaw = a.f;
    put('hip'); put('torso', .02 + br * .012); put('head', -.02 + br * .01, Math.sin(t * .6 + s * 3) * .25); put('armL', .05, 0, .13); put('armR', .05, 0, -.13); put('foreL', -.25); put('foreR', -.25); put('legL', 0, 0, .04); put('legR', 0, 0, -.04); put('shinL', .03); put('shinR', .03);
    const at = a.at;
    if (a.an === 'walk' || a.an === 'run') { const r = a.an === 'run' ? 1 : .6, w = m.walk * (r > .9 ? .95 : 1.5), c = Math.sin(w), d = Math.cos(w); put('legL', -c * .75 * r); put('legR', c * .75 * r); put('shinL', Math.max(0, d) * 1.2 * r); put('shinR', Math.max(0, -d) * 1.2 * r); put('armL', c * .8 * r, 0, .15); put('armR', -c * .8 * r, 0, -.15); put('foreL', -.5 - r * .6); put('foreR', -.5 - r * .6); put('torso', .08 * r * 2, c * .12); hy += Math.abs(d) * .04 * r - .02; if (a.k === 'n' && a.an === 'run') { put('armL', -2.9 + c * .3, 0, .4); put('armR', -2.9 - c * .3, 0, -.4); put('foreL', -.3); put('foreR', -.3); jaw = 1.5; } }
@@ -112,19 +112,20 @@ export function pose(m, a, t, dt, { power = -1, mat = null } = {}) {
    else if (a.an === 'throw') { const u = Math.min(1, at / .16), d = at > .5 ? 1 - (at - .5) / .3 : 1; put('armR', .9 - 3.3 * u * d, 0, -.1); put('foreR', -.15); put('torso', .1 - .1 * u, -.3 * u * d); put('legL', -.35 * d); put('shinL', .2); put('legR', .3 * d); }
    else if (a.an === 'down') {
       // over he goes: the blow, a bounce, some twitching, and then either a thumbs up or the long way back to his feet
-      const back = Math.abs(Math.atan2(Math.sin(yaw), Math.cos(yaw))) < 1.6 ? -1 : 1, u = Math.min(1, at / .5), e = u * u * (1 + .12 * Math.sin(Math.max(0, at - .5) * 18) * Math.exp(-Math.max(0, at - .5) * 6)), tw = Math.exp(-at * .9) * Math.sin(at * 34 + s) * .35;
-      const up = a.k === 'p' ? Math.max(0, Math.min(1, (at - 2.3) / .7)) : 0; fx = back * 1.5 * e * (1 - up); fy = -.02 * e + Math.sin(Math.min(1, at / .5) * 3.14) * .18 + .1 * e * (1 - up); hy = .93 - .05 * up * (1 - up) * 4;
+      const face = Math.cos(yaw), back = face >= 0 ? -1 : 1, side = Math.abs(face) < .6 ? Math.sign(Math.sin(yaw)) : 0, u = Math.min(1, at / .5), e = u * u * (1 + .12 * Math.sin(Math.max(0, at - .5) * 18) * Math.exp(-Math.max(0, at - .5) * 6)), tw = Math.exp(-at * .9) * Math.sin(at * 34 + s) * .35;
+      const up = a.k === 'p' ? Math.max(0, Math.min(1, (at - 2.3) / .7)) : 0; tip = 1.5 * e * (1 - up); fy = -.02 * e + Math.sin(Math.min(1, at / .5) * 3.14) * .18 + .1 * e * (1 - up); hy = .93 - .05 * up * (1 - up) * 4;
       put('armL', -1.5 * u + tw, 0, 1.25 + tw); put('armR', -1.2 * u - tw, 0, -1.3 + tw); put('foreL', -.5 + tw); put('foreR', -.6 - tw); put('legL', -.35 * u + tw, 0, .3); put('legR', .1 - tw, 0, -.25); put('shinL', .7 * u); put('shinR', .25); put('head', .35 * back + tw * .5, tw); jaw = at < 2 ? 1.9 : .5;
-      if (a.k === 'n' && at > 2.1) { put('armR', back < 0 ? -1.62 : -4.6, 0, -.1); put('foreR', 0); }
+      if (a.k === 'n' && at > 2.1) { if (side) { put(side > 0 ? 'armR' : 'armL', 0, 0, -1.57 * side); put(side > 0 ? 'foreR' : 'foreL', 0); } else put('armR', back < 0 ? -1.62 : -4.6, 0, -.1); if (!side) put('foreR', 0); }
    }
    if (power >= 0) { put('armR', .25 + power * 1.25 + Math.sin(t * 5) * .03, 0, -.12); put('foreR', -.1); put('torso', .1 + power * .1, .25 * power); put('legL', -.3); put('legR', .25); put('shinL', .25); hy -= .03; put('head', .05); }
    for (const n in P) { const c = m.cur[n] ||= [0, 0, 0], f = a.an === 'throw' || a.an === 'down' ? Math.min(1, k * 2) : k; for (let i = 0; i < 3; i++) c[i] += (P[n][i] - c[i]) * f; J[n].rotation.set(c[0], c[1], c[2]); }
    J.hip.position.y += (hy - J.hip.position.y) * k; J.jaw.scale.set(1, .5 + jaw, 1);
-   let dy = yaw - (m.yaw ?? yaw); dy = Math.atan2(Math.sin(dy), Math.cos(dy)); m.yaw = (m.yaw ?? yaw) + dy * Math.min(1, dt * 10); m.body.rotation.y = 0; m.group.rotation.y = m.yaw; m.fall.rotation.x = fx; m.fall.position.y = fy; m.group.position.set(a.x, 0, a.z);
+   let dy = yaw - (m.yaw ?? yaw); dy = Math.atan2(Math.sin(dy), Math.cos(dy)); m.yaw = (m.yaw ?? yaw) + dy * Math.min(1, dt * 10); m.body.rotation.y = 0; m.group.rotation.y = m.yaw; if (tip) m.fall.quaternion.setFromAxisAngle(A.set(Math.cos(m.yaw), 0, Math.sin(m.yaw)), -tip); else m.fall.rotation.set(fx, 0, 0); m.fall.position.y = fy; m.group.position.set(a.x, 0, a.z);
    J.armL.m.visible = J.foreL.m.visible = !a.lost; if (J.board) J.board.visible = !a.lost && a.an !== 'down'; J.stump.visible = !!a.lost; J.tape.visible = !!a.tape && !a.lost; J.wrap.visible = a.k === 'p' && a.ouch > 0 && a.an !== 'down';
    // darts stay where they went in, for the rest of the match
    while (m.stuck.length > a.stuck.length) { const d = m.stuck.pop(); d.parent.remove(d); }
-   a.stuck.forEach((q, i) => { let d = m.stuck[i]; if (d && d.q === q.id + q.p + a.id) return; if (d) d.parent.remove(d); d = new T.Mesh(dartGeo(q.c), mat || J.hip.m.material); d.castShadow = true; d.q = q.id + q.p + a.id; const r = (q.s - .5); if (q.p === 'head') { d.position.set(r * .14, .42, .08); d.rotation.set(.5 + r * .3, 0, -r * .7); J.head.add(d); } else if (q.p === 'leg') { d.position.set(0, -.12 + r * .1, .2); d.rotation.set(1, 0, r); J[q.s > .5 ? 'legL' : 'legR'].add(d); } else if (q.p === 'arm') { d.position.set(.03, -.04, .19); d.rotation.set(.95, 0, r); J.armR.add(d); } else { d.position.set(r * .2, .34 + r * .12, .3); d.rotation.set(1.1 + r * .3, 0, r * .5); J.torso.add(d); } m.stuck[i] = d; });
+   a.stuck.forEach((q, i) => { let d = m.stuck[i]; if (d && d.q === q.id + q.p + a.id) return; if (d) d.parent.remove(d); d = new T.Mesh(dartGeo(q.c), mat || J.hip.m.material); d.castShadow = true; d.q = q.id + q.p + a.id; const at = q.at || [0, 1.3, .2], dir = B.set(...(q.v || [0, -1, -1])).normalize(), [J0, y0, lo, hi, r] = { head: [J.head, 1.51, .1, .34, .11], leg: [J[at[0] > 0 ? 'legL' : 'legR'], .9, -.5, -.1, .05], arm: [J[at[0] > 0 ? 'armL' : 'armR'], 1.38, -.2, -.02, .03] }[q.p] || [J.torso, .95, .06, .44, .11], h = Math.hypot(at[0], at[2]) || 1, limb = q.p === 'leg' || q.p === 'arm';
+      d.position.set(at[0] / h * r, Math.max(lo, Math.min(hi, at[1] - y0)), at[2] / h * r); if (limb) d.position.x *= .3; d.position.addScaledVector(dir, -.24); d.quaternion.setFromUnitVectors(DOWN, dir); J0.add(d); m.stuck[i] = d; });
 }
 
 export function makeDog(mat) {
