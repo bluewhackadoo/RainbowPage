@@ -36,6 +36,8 @@ export function createWorld(scene, gl, { low, touch }) {
    const US = { uStain: { value: stain }, uT: U.uT, uWind: U.uWind, uTip: U.uTip, uSnow: U.uSnow };
    const splat = (x, z, r, a = .9, col = '255,0,0') => { const cx = (x - STAIN.x0) * px, cy = (z - STAIN.z0) * pz; r *= px; sx.globalCompositeOperation = 'lighter'; for (let i = 0; i < 4; i++) { const g = R(0, 6.28), d = i ? r * R(.5, 1.7) : 0, q = i ? r * R(.15, .45) : r; sx.fillStyle = `rgba(${col},${a})`; sx.beginPath(); sx.ellipse(cx + Math.cos(g) * d, cy + Math.sin(g) * d, q, q * R(.6, 1), g, 0, 7); sx.fill(); } stain.needsUpdate = true; };
    const wash = () => { sx.globalCompositeOperation = 'source-over'; sx.fillStyle = '#000'; sx.fillRect(0, 0, sc.width, sc.height); stain.needsUpdate = true; };
+   // the lawn before and after a hit, so a replay can start clean
+   const shots = {}; const keep = k => { const c = shots[k] ||= document.createElement('canvas'); c.width = sc.width; c.height = sc.height; c.getContext('2d').drawImage(sc, 0, 0); }, back = k => { if (!shots[k]) return; sx.globalCompositeOperation = 'source-over'; sx.drawImage(shots[k], 0, 0); stain.needsUpdate = true; };
    const stained = (m, blade) => { m.onBeforeCompile = s => {
       Object.assign(s.uniforms, US); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; varying float vH; uniform float uT,uWind;').replace('#include <begin_vertex>', blade ? `#include <begin_vertex>
          vH=position.y/.16; vec3 o=(instanceMatrix*vec4(0.,0.,0.,1.)).xyz; float w=sin(o.x*.9+uT*(1.6+abs(uWind)*1.6)+o.z*.5)*.5+.5; float b=vH*vH*(.018+.05*w*(.4+abs(uWind)))*(uWind<0.?-1.:1.); vW=(instanceMatrix*vec4(transformed,1.)).xyz; mat3 gi=mat3(instanceMatrix); transformed+=(transpose(gi)*vec3(b,0.,b*.4))/max(.2,dot(gi[1],gi[1]));` : '#include <begin_vertex>\nvH=0.; vW=(modelMatrix*vec4(transformed,1.)).xyz;');
@@ -103,5 +105,5 @@ export function createWorld(scene, gl, { low, touch }) {
       sun.color.set(K.light); sun.intensity = K.li; hemi.color.set(K.hemi); hemi.groundColor.set(K.ground); hemi.intensity = K.hi; scene.fog.color.set(K.fog); gm.color.set(K.grass); bm.color.set(K.grass); flat[0].color.set(K.hill); flat[1].color.set(K.hill2); gl.toneMappingExposure = K.exp; lampL.intensity = K.moon ? 26 : K.stars ? 12 : 3; fill.intensity = K.moon ? .8 : 1.15;
       const es = new T.Scene(), sk = sky.clone(); es.add(sk); env?.dispose(); env = pm.fromScene(es, 0, .1, 200); scene.environment = env.texture; scene.environmentIntensity = .42;
    }
-   return { set, splat, wash, propMesh, hoopMesh, mat: new T.MeshStandardMaterial({ vertexColors: true, roughness: .68 }), tick(t) { U.uT.value = t; }, snowing: () => U.uSnow.value > 0 };
+   return { set, splat, wash, keep, back, propMesh, hoopMesh, mat: new T.MeshStandardMaterial({ vertexColors: true, roughness: .68 }), tick(t) { U.uT.value = t; }, snowing: () => U.uSnow.value > 0 };
 }

@@ -130,9 +130,11 @@ function award(S, a, pts, why, at, o = {}) {
 // part: head, arm, body, leg, boom
 export function hurt(S, v, part, d) {
    if (v.an === 'down' || S.hitIds?.includes(v.id)) return; S.hitIds?.push(v.id);
-   const solo = S.mode === 'solo', by = thrower(S), sever = part === 'arm' && Math.random() < .6 && !v.lost;
+   const solo = S.mode === 'solo', by = thrower(S), sever = part === 'arm' && !v.lost && across(v, d) > 0 && Math.random() < .85; // only the left one comes off
    v.an = 'down'; v.at = 0; v.ouch++; v.mx = v.mz = 0; by.hits++; S.gory = 1; S.victims++; S.panic = 2.6;
-   if (part !== 'boom' && !sever) v.stuck = [...v.stuck, { p: part, c: d.c, s: +(Math.random()).toFixed(2), id: d.id }].slice(-6);
+   if (part !== 'boom' && !sever) { // where it went in and which way it was going, seen from the victim, so it stays exactly there
+      const c = Math.cos(v.f), s = Math.sin(v.f), turn = (x, z) => [x * c - z * s, x * s + z * c], [lx, lz] = turn(d.x - v.x, d.z - v.z), [vx, vz] = turn(d.vx, d.vz); v.stuck = [...v.stuck, { p: part, c: d.c, id: d.id, at: [lx, d.y, lz], v: [vx, d.vy, vz] }].slice(-6);
+   }
    if (sever) v.lost = 1;
    S.ev.push({ k: 'hit', v: v.id, a: by.id, part, sever: sever ? 1 : 0, d: d?.id, x: v.x, y: part === 'head' ? 1.62 : part === 'leg' ? .5 : 1.2, z: v.z, mark: v.mark, who: v.who, name: v.name });
    if (!solo) { award(S, by, part === 'head' ? 5 : 4, part === 'head' ? 'Headshot' : 'Direct hit', v); return; }
@@ -153,11 +155,12 @@ function breakProp(S, q) {
    if (S.mode === 'solo' || q.type === 'flamingo' || q.type === 'melon') award(S, thrower(S), S.mode === 'solo' ? PROPS[q.type].pts : 1, { gnome: 'Gnome', flamingo: 'Flamingo', melon: 'Melon', cooler: 'Beer', boombox: 'Boombox', grill: 'Propane', pool: 'Pool' }[q.type], { x: q.x, z: q.z, y: .9 });
    if (q.type === 'grill') boom(S, q);
 }
+const across = (a, d) => (d.x - a.x) * Math.cos(a.f) - (d.z - a.z) * Math.sin(a.f); // how far to the victim's left
 function partAt(a, d) {
    const r = hyp(d.x - a.x, d.z - a.z), low = a.an === 'dive' && a.at > .12 && a.at < .95, y = d.y;
    if (a.an === 'down') return null; if (low) return y < .42 && r < .5 ? 'body' : null;
    if (y > 1.42 && y < 1.92) return r < .22 ? 'head' : null;
-   if (y > .82 && y <= 1.42) return r < .22 ? 'body' : r < .36 ? 'arm' : null;
+   if (y > .82 && y <= 1.42) return r < .22 ? 'body' : r < .36 && Math.abs(across(a, d)) > .19 ? 'arm' : null;
    if (y <= .82) return r < .2 ? 'leg' : null; return null;
 }
 function land(S, d) {
