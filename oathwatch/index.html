@@ -40,7 +40,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}button
 .dir{position:absolute;left:-15px;top:-15px;width:30px;height:30px;opacity:0;transition:opacity .08s}.dir path{fill:none;stroke:#fff;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 2px #000)}.dir.my{opacity:.6}.dir.in{opacity:1}.dir.in path{stroke:#ff5a34;stroke-width:6}.dir.now path{stroke:#fff3c0;stroke-width:8}
 #use{position:absolute;left:50%;top:63%;transform:translateX(-50%);white-space:nowrap}#use kbd,kbd{font:inherit;font-size:.9em;border:1px solid currentColor;border-radius:3px;padding:0 .42em;margin-right:.35em}
 #log{position:absolute;right:max(26px,env(safe-area-inset-right));bottom:26px;width:min(340px,46vw);text-align:right;font-size:16px}#log div{animation:f 6.5s forwards;margin-top:4px}#log .good{color:#e9c27a}#log .warn{color:#ff9a7c}#log .tip{color:#c7d6e0}@keyframes f{0%,80%{opacity:1}100%{opacity:0}}
-#place{position:absolute;top:19%;left:0;right:0;text-align:center;font-size:clamp(30px,5vw,52px);opacity:0;transition:opacity 1.2s}#place.on{opacity:1}body:has(#talk:not([hidden])) #place{opacity:0;transition:none}#place small{display:block;font-size:17px;color:#ddd2bb}
+#place{position:absolute;top:19%;left:0;right:0;text-align:center;font-size:clamp(30px,5vw,52px);opacity:0;transition:opacity 1.2s}#place.on{opacity:1}body:has(:is(#talk,#book,#pause,#dead):not([hidden])) #place{opacity:0;transition:none}#place small{display:block;font-size:17px;color:#ddd2bb}
 #duty{position:absolute;top:104px;left:50%;transform:translateX(-50%);width:min(230px,44vw);text-align:center;font-size:14px;color:#ddd2bb}#duty>div{margin-bottom:6px}
 #task{position:absolute;left:max(26px,env(safe-area-inset-left));top:24px;max-width:min(290px,34vw);font-size:15px;color:#ddd2bb}
 .panel{position:fixed;background:var(--bg);box-shadow:0 0 0 1px rgba(217,160,74,.35)}
@@ -68,6 +68,6 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}button
 <div id="touch" hidden></div>
 <div id="talk" class="panel" hidden></div><div id="book" class="panel" hidden></div><div id="pause" class="panel" hidden></div><div id="dead" hidden></div>
 <div id="title"><h1 id="name"></h1><p>Three bells have gone silent along the river, and something has come up out of the drowned country. You have a borrowed sword, a bunk in the long house, and a captain who does not know your name yet.</p><div id="start"><span class="go">Raising the land&hellip;</span></div></div>
-<script type="module" src="game.js?v=305e4a8f"></script>
+<script type="module" src="game.js?v=9bd55e31"></script>
 </body>
 </html>
